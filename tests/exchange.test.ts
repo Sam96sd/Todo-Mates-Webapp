@@ -63,7 +63,7 @@ test("margin applies in auto mode only", () => {
   assert.equal(toPublicExchange(DEFAULT_CONFIG, good).rate, 143);
   assert.deepEqual(toPublicExchange({ ...DEFAULT_CONFIG, mode: "manual", manualRate: 145 }, good), {
     rate: 145,
-    roundStep: 10,
+    roundTo: 50,
     sources: [],
   });
   assert.equal(toPublicExchange(DEFAULT_CONFIG, empty).rate, 143);
@@ -72,7 +72,7 @@ test("margin applies in auto mode only", () => {
 test("bad admin input is refused", () => {
   assert.equal(validateConfig({ ...DEFAULT_CONFIG, manualRate: 14200 }), null);
   assert.equal(validateConfig({ ...DEFAULT_CONFIG, margin: -1 }), null);
-  assert.equal(validateConfig({ ...DEFAULT_CONFIG, roundStep: 7 }), null);
+  assert.equal(validateConfig({ ...DEFAULT_CONFIG, roundTo: 7 }), null);
   assert.equal(validateConfig({ ...DEFAULT_CONFIG, mode: "x" }), null);
   assert.deepEqual(validateConfig(DEFAULT_CONFIG), DEFAULT_CONFIG);
 });

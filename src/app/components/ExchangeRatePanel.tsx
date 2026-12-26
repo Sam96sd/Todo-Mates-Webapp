@@ -24,8 +24,8 @@ const fieldStyle: CSSProperties = {
 const labelStyle: CSSProperties = { display: "block", color: "#2C1A0E", fontSize: "0.85rem", fontWeight: 600, marginBottom: "6px" };
 const hintStyle: CSSProperties = { color: "#6B5340", fontSize: "0.78rem", marginTop: "4px" };
 
-function toDraft({ mode, manualRate, margin, roundStep }: ExchangeConfig) {
-  return { mode, manualRate: String(manualRate), margin: String(margin), roundStep };
+function toDraft({ mode, manualRate, margin, roundTo }: ExchangeConfig) {
+  return { mode, manualRate: String(manualRate), margin: String(margin), roundTo };
 }
 
 export function ExchangeRatePanel({ exchange, onSave, onRefresh }: ExchangeRatePanelProps) {
@@ -37,7 +37,7 @@ export function ExchangeRatePanel({ exchange, onSave, onRefresh }: ExchangeRateP
 
   useEffect(() => {
     setDraft(toDraft(exchange));
-  }, [exchange.mode, exchange.manualRate, exchange.margin, exchange.roundStep]);
+  }, [exchange.mode, exchange.manualRate, exchange.margin, exchange.roundTo]);
 
   const { state } = exchange;
   const manualRate = Number(draft.manualRate);
@@ -69,7 +69,7 @@ export function ExchangeRatePanel({ exchange, onSave, onRefresh }: ExchangeRateP
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!isValid) return;
-    run("save", () => onSave({ mode: draft.mode, manualRate, margin, roundStep: draft.roundStep }), text.saved);
+    run("save", () => onSave({ mode: draft.mode, manualRate, margin, roundTo: draft.roundTo }), text.saved);
   };
 
   return (
@@ -147,11 +147,11 @@ export function ExchangeRatePanel({ exchange, onSave, onRefresh }: ExchangeRateP
               <p style={hintStyle}>{text.marginHint}</p>
             </div>
             <div>
-              <label htmlFor="exchange-step" style={labelStyle}>{text.roundStep}</label>
+              <label htmlFor="exchange-step" style={labelStyle}>{text.roundTo}</label>
               <select
                 id="exchange-step"
-                value={draft.roundStep}
-                onChange={(e) => setDraft({ ...draft, roundStep: Number(e.target.value) })}
+                value={draft.roundTo}
+                onChange={(e) => setDraft({ ...draft, roundTo: Number(e.target.value) })}
                 style={fieldStyle}
               >
                 {ROUND_STEPS.map((step) => (
@@ -180,7 +180,7 @@ export function ExchangeRatePanel({ exchange, onSave, onRefresh }: ExchangeRateP
               {interpolate(text.preview, {
                 rate: Number(finalRate.toFixed(2)),
                 usd: SAMPLE_USD,
-                price: formatSyp(usdToSyp(SAMPLE_USD, { rate: finalRate, roundStep: draft.roundStep }), language),
+                price: formatSyp(usdToSyp(SAMPLE_USD, { rate: finalRate, roundTo: draft.roundTo }), language),
               })}
             </p>
           )}

@@ -7,7 +7,7 @@ export interface ExchangeConfig {
   manualRate: number;
   /** Added to the market rate in auto mode. 1 new pound = 100 old pounds. */
   margin: number;
-  roundStep: number;
+  roundTo: number;
 }
 
 export interface SourceResult {
@@ -30,7 +30,7 @@ export interface AdminExchange extends ExchangeConfig {
   attemptedAt: string | null;
 }
 
-export const DEFAULT_CONFIG: ExchangeConfig = { mode: "auto", manualRate: 143, margin: 1, roundStep: 10 };
+export const DEFAULT_CONFIG: ExchangeConfig = { mode: "auto", manualRate: 143, margin: 1, roundTo: 50 };
 const EMPTY_STATE: ExchangeState = { rate: null, source: null, updatedAt: null, results: [] };
 
 /** Outside this range the number is almost certainly in old pounds or broken. */
@@ -122,21 +122,21 @@ export function toPublicExchange(config: ExchangeConfig, state: ExchangeState): 
   if (config.mode === "auto" && state.rate) {
     const names = [state.source, ...state.results.filter((r) => r.rate !== null).map((r) => r.name)];
     const sources = [...new Set(names.filter((name): name is string => Boolean(name)))];
-    return { rate: state.rate + config.margin, roundStep: config.roundStep, sources };
+    return { rate: state.rate + config.margin, roundTo: config.roundTo, sources };
   }
-  return { rate: config.manualRate, roundStep: config.roundStep, sources: [] };
+  return { rate: config.manualRate, roundTo: config.roundTo, sources: [] };
 }
 
 export function validateConfig(input: any): ExchangeConfig | null {
   const mode = input?.mode;
   const manualRate = Number(input?.manualRate);
   const margin = Number(input?.margin);
-  const roundStep = Number(input?.roundStep);
+  const roundTo = Number(input?.roundTo);
   if (mode !== "auto" && mode !== "manual") return null;
   if (!(manualRate >= MIN_RATE && manualRate <= MAX_RATE)) return null;
   if (!(margin >= 0 && margin <= 100)) return null;
-  if (![1, 5, 10, 25, 50, 100].includes(roundStep)) return null;
-  return { mode, manualRate, margin, roundStep };
+  if (![1, 5, 10, 25, 50, 100].includes(roundTo)) return null;
+  return { mode, manualRate, margin, roundTo };
 }
 
 let tableReady: Promise<unknown> | null = null;

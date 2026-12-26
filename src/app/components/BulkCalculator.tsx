@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Plus, Minus, Pencil, Check, X, Trash2, MessageCircle } from "lucide-react";
 import type { Product } from "./ProductsSection";
 import type { CartItem } from "../../lib/cart";
-import { formatSyp, roundUpTo, usdToSyp, type PublicExchange } from "../../lib/pricing";
+import { formatSyp, roundToNearest, usdToSyp, type PublicExchange } from "../../lib/pricing";
 import { buildWhatsAppUrl } from "../../lib/whatsapp";
 import { useLanguage, interpolate } from "../i18n/LanguageContext";
 import { getLocalizedProduct } from "../i18n/translations";
@@ -63,7 +63,7 @@ export function BulkCalculator({
     const product = products.find((p) => p.id === item.productId);
     return sum + (product ? unitPrice(product) : 0) * item.qty;
   }, 0);
-  const discounted = roundUpTo(subtotal * (1 - discountPct / 100), exchange?.roundStep ?? 1);
+  const discounted = roundToNearest(subtotal * (1 - discountPct / 100), exchange?.roundTo ?? 1);
   const savings = subtotal - discounted;
 
   const addToCart = () => {
