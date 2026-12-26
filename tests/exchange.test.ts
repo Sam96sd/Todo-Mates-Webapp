@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
+import { sql } from "../src/lib/db";
 import {
   checkRate,
   DEFAULT_CONFIG,
@@ -22,8 +23,11 @@ function mockFetch(respond: (url: string) => Response) {
     return respond(String(url));
   }) as typeof fetch;
 }
-const quote = (sell: number, unit = "SYP_NEW") =>
-  Response.json({ success: true, data: [{ pair: "USD_SYP", sourceType: "market", buy: sell - 1, sell }], meta: { unit } });
+const quote = (sell: number) =>
+  Response.json({
+    ok: true,
+    data: { currency: { code: "USD", cities: { damascus: { buy: sell - 100, sell } }, updated_at: new Date().toISOString() } },
+  });
 
 beforeEach(() => {
   calls = 0;
@@ -85,66 +89,49 @@ test("without keys nothing is called and the hourly slot stays free", async () =
   assert.equal(exchange.rate, 143);
 });
 
-test("full flow: one call an hour, forced refresh, errors, manual mode", async () => {
-  process.env.SYPNOW_API_KEY = "test";
-  mockFetch(() => quote(142));
-  assert.equal((await getExchange()).exchange.rate, 143);
-  assert.equal(calls, 1);
-  assert.equal((await getExchange()).exchange.rate, 143);
-  assert.equal(calls, 1);
+test("full flow: new key, errors, small quota, manual mode", async () => {
+  await getExchange({ force: true });
+  assert.equal(calls, 0);
 
-  mockFetch(() => quote(15000, "SYP_OLD"));
-  const wrongUnit = await getExchange({ force: true });
-  assert.equal(wrongUnit.exchange.rate, 143);
-  assert.match(wrongUnit.admin.state.results[0].error ?? "", /unit/);
-
+  // The key is added after a recent attempt: it is used at once.
+  process.env.SPTODAY_API_KEY = "test";
   mockFetch(() => new Response("", { status: 429 }));
-  assert.equal((await getExchange({ force: true })).admin.state.results[0].error, "HTTP 429");
+  const failed = await getExchange();
+  assert.equal(calls, 1);
+  assert.equal(failed.exchange.rate, 143);
+  assert.equal(failed.admin.state.results[0].error, "HTTP 429");
+
+  // "Check now" retries a failing source, but does not spend quota on a working one.
+  mockFetch(() => quote(14600));
+  const worked = await getExchange({ force: true });
+  assert.equal(worked.exchange.rate, 147);
+  assert.deepEqual(worked.exchange.sources, ["sp-today"]);
+  assert.equal(calls, 2);
+  mockFetch(() => quote(14100));
+  assert.equal((await getExchange({ force: true })).exchange.rate, 147);
+  assert.equal((await getExchange()).exchange.rate, 147);
+  assert.equal(calls, 2);
 
   await saveExchangeConfig({ ...DEFAULT_CONFIG, mode: "manual", manualRate: 150 });
   assert.equal((await getExchange()).exchange.rate, 150);
-});
-
-test("two sources: highest wins, and sp-today keeps its small quota", async () => {
-  process.env.SPTODAY_API_KEY = "test";
   await saveExchangeConfig(DEFAULT_CONFIG);
-  let spCalls = 0;
-  let spSell = 14600;
-  mockFetch((url) => {
-    if (url.includes("sypnow.com")) return quote(142);
-    spCalls++;
-    return Response.json({
-      ok: true,
-      data: { currency: { code: "USD", cities: { damascus: { buy: 14500, sell: spSell } }, updated_at: new Date().toISOString() } },
-    });
-  });
-  const first = await getExchange({ force: true });
-  assert.equal(first.exchange.rate, 147);
-  assert.deepEqual(first.exchange.sources, ["sp-today", "SYPNow"]);
-
-  spSell = 14100;
-  assert.equal((await getExchange({ force: true })).exchange.rate, 147);
-  assert.equal(spCalls, 1);
-
-  mockFetch((url) => (url.includes("sypnow.com") ? quote(148) : new Response("", { status: 500 })));
-  const second = await getExchange({ force: true });
-  assert.equal(second.exchange.rate, 149);
-  assert.equal(second.admin.state.source, "SYPNow");
 });
 
-test("a key added later is used right away, without repeating the call", async () => {
-  delete process.env.SPTODAY_API_KEY;
-  mockFetch((url) => (url.includes("sypnow.com") ? quote(148) : new Response("", { status: 500 })));
-  await getExchange({ force: true });
-  process.env.SPTODAY_API_KEY = "test";
-  calls = 0;
-  mockFetch((url) =>
-    url.includes("sypnow.com")
-      ? quote(148)
-      : Response.json({ ok: true, data: { currency: { cities: { damascus: { sell: 150 } } } } })
-  );
-  assert.equal((await getExchange()).exchange.rate, 151);
-  assert.equal(calls, 1);
-  await getExchange();
-  assert.equal(calls, 1);
+test("a rate from a removed source is replaced at once, without a new call", async () => {
+  const checkedAt = new Date().toISOString();
+  const old: ExchangeState = {
+    rate: 148,
+    source: "SYPNow",
+    updatedAt: checkedAt,
+    results: [
+      { name: "SYPNow", rate: 148, error: null, checkedAt },
+      { name: "sp-today", rate: 144, error: null, checkedAt },
+    ],
+  };
+  await sql`UPDATE exchange_settings SET state = ${JSON.stringify(old)}::jsonb WHERE id = 1`;
+  mockFetch(() => quote(14400));
+  const { exchange } = await getExchange();
+  assert.equal(exchange.rate, 145);
+  assert.deepEqual(exchange.sources, ["sp-today"]);
+  assert.equal(calls, 0);
 });

@@ -3,7 +3,7 @@ export interface PublicExchange {
   /** Final rate, margin already included. */
   rate: number;
   roundTo: number;
-  /** Automatic sources behind the rate. SYPNow's licence requires a visible credit. */
+  /** Automatic sources behind the rate. Empty in manual mode. */
   sources: string[];
 }
 

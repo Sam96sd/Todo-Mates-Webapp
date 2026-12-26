@@ -74,7 +74,7 @@ export const translations = {
     exchange: {
       priceNote: "Prices are in new Syrian pounds",
       title: "Dollar rate",
-      unitNote: "Automatic uses the higher sell rate of SYPNow (hourly) and sp-today (every 8 hours). All values are in new Syrian pounds (1 new = 100 old). Product prices stay in dollars and are converted automatically.",
+      unitNote: "Automatic uses the sp-today sell rate for Damascus, checked every 8 hours. All values are in new Syrian pounds (1 new = 100 old). Product prices stay in dollars and are converted automatically.",
       auto: "Automatic",
       manual: "Manual",
       manualRate: "Manual dollar rate",
@@ -279,7 +279,7 @@ export const translations = {
     exchange: {
       priceNote: "الأسعار بالليرة السورية الجديدة",
       title: "سعر صرف الدولار",
-      unitNote: "التلقائي يأخذ سعر المبيع الأغلى بين SYPNow (كل ساعة) وsp-today (كل 8 ساعات). كل القيم بالليرة السورية الجديدة (1 جديدة = 100 قديمة). تبقى أسعار المنتجات بالدولار وتتحول تلقائياً.",
+      unitNote: "التلقائي يأخذ سعر المبيع في دمشق من sp-today كل 8 ساعات. كل القيم بالليرة السورية الجديدة (1 جديدة = 100 قديمة). تبقى أسعار المنتجات بالدولار وتتحول تلقائياً.",
       auto: "تلقائي",
       manual: "يدوي",
       manualRate: "سعر الدولار اليدوي",

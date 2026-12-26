@@ -59,24 +59,6 @@ function assertFresh(quotedAt: unknown) {
 
 const SOURCES: RateSource[] = [
   {
-    name: "SYPNow",
-    envKey: "SYPNOW_API_KEY",
-    intervalHours: 1,
-    // Docs: https://sypnow.com/en/api. Free plan: 1,000 requests a month, so one call an hour fits.
-    async fetchSellRate(apiKey) {
-      const res = await fetch("https://sypnow.com/api/v1/rates/latest?type=market&pair=USD_SYP", {
-        headers: { "X-API-Key": apiKey },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body: any = await res.json();
-      if (body?.meta?.unit && body.meta.unit !== "SYP_NEW") throw new Error(`Unexpected unit ${body.meta.unit}`);
-      const quote = body?.data?.find?.((q: any) => q.pair === "USD_SYP" && q.sourceType === "market");
-      assertFresh(quote?.timestamp);
-      return Number(quote?.sell);
-    },
-  },
-  {
     name: "sp-today",
     envKey: "SPTODAY_API_KEY",
     // Docs: https://api-v2.sp-today.com/api-dashboard/docs. Free plan: 100 requests a month.
@@ -115,7 +97,7 @@ export function pickRate(results: SourceResult[], previous: ExchangeState, now =
     .filter((r) => r.rate !== null)
     .sort((a, b) => (b.rate as number) - (a.rate as number))[0];
   if (!best) return { ...previous, results };
-  return { rate: best.rate, source: best.name, updatedAt: now.toISOString(), results };
+  return { rate: best.rate, source: best.name, updatedAt: best.checkedAt ?? now.toISOString(), results };
 }
 
 export function toPublicExchange(config: ExchangeConfig, state: ExchangeState): PublicExchange {
@@ -224,12 +206,14 @@ export async function getExchange(options: { force?: boolean } = {}) {
   // A newly added key is used at once instead of waiting for the next hour.
   const hasNewSource =
     isActive && ready.some((s) => !row.state.results.find((r) => r.name === s.name)?.checkedAt);
+  // A rate from a source that was removed from the code is replaced at once.
+  const isRetired = isActive && row.state.source !== null && !SOURCES.some((s) => s.name === row.state.source);
 
   if (options.force) {
     await sql`UPDATE exchange_settings SET attempted_at = NOW() WHERE id = 1`;
     await refreshRate(row.state, true);
     row = await readRow();
-  } else if (hasNewSource || (isDue && (await claimHourlySlot()))) {
+  } else if (hasNewSource || isRetired || (isDue && (await claimHourlySlot()))) {
     await refreshRate(row.state, false);
     row = await readRow();
   }
