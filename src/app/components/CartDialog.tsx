@@ -154,6 +154,11 @@ export function CartDialog({ open, onClose, order, whatsapp, onUpdateQty, onClea
                 )}
               {isLocal && row(t.cart.deliveryFee, money(fee))}
               {row(t.cart.total, money(order.total + fee), "mt-1 border-t border-[#2C1A0E]/15 pt-2 text-base font-bold")}
+              {order.savings > 0 && (
+                <p className="rounded bg-[#2D5016] py-1.5 text-center text-sm font-bold text-[#F4ECD8]">
+                  {interpolate(t.cart.saved, { amount: money(order.savings) })}
+                </p>
+              )}
               {!isLocal && <p className="text-xs text-[#6B5340]">{t.cart.shippingExcluded}</p>}
             </div>
 

@@ -6,6 +6,7 @@ import { formatSyp, usdToSyp, type PublicExchange } from "../../lib/pricing";
 import { useLanguage, interpolate } from "../i18n/LanguageContext";
 import { getLocalizedProduct } from "../i18n/translations";
 import { DiscountNudge } from "./DiscountNudge";
+import { OrderTotal } from "./OrderTotal";
 
 interface BulkTier {
   minQty: number;
@@ -233,7 +234,7 @@ export function BulkCalculator({
                 <div className="flex flex-col gap-4 rounded-md border border-[#F4ECD8]/15 p-4">
                   <div className="flex items-center justify-between gap-3 text-[#F4ECD8]">
                     <span className="text-sm">{interpolate(t.cart.count, { qty: order.totalQty })}</span>
-                    <strong className="text-lg">{exchange ? formatSyp(order.total, language) : "—"}</strong>
+                    <OrderTotal order={order} exchange={exchange} />
                   </div>
                   <DiscountNudge order={order} onDark />
                   <button

@@ -304,7 +304,7 @@ export default function App() {
       <Footer contactInfo={contactInfo} />
 
       {/* Leaves room for the cart bar, so it never hides the end of the page. */}
-      {order.totalQty > 0 && <div className="h-32 bg-[#2C1A0E]" />}
+      {order.totalQty > 0 && <div className="h-40 bg-[#2C1A0E]" />}
       <CartBar order={order} exchange={exchange} onOpen={() => setIsCartOpen(true)} />
 
       <ProductDialog

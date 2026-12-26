@@ -1,8 +1,9 @@
 import { ShoppingCart } from "lucide-react";
-import { formatSyp, type PublicExchange } from "../../lib/pricing";
+import type { PublicExchange } from "../../lib/pricing";
 import type { OrderSummary } from "../../lib/order";
 import { interpolate, useLanguage } from "../i18n/LanguageContext";
 import { DiscountNudge } from "./DiscountNudge";
+import { OrderTotal } from "./OrderTotal";
 
 interface CartBarProps {
   order: OrderSummary<unknown>;
@@ -12,7 +13,7 @@ interface CartBarProps {
 
 /** Stays at the bottom of the screen while the cart has something in it. */
 export function CartBar({ order, exchange, onOpen }: CartBarProps) {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   if (order.totalQty === 0) return null;
 
   return (
@@ -23,11 +24,11 @@ export function CartBar({ order, exchange, onOpen }: CartBarProps) {
       >
         <DiscountNudge order={order} onDark />
         <div className="mt-2 flex items-center justify-between gap-3">
-          <p className="flex items-center gap-2 text-[#F4ECD8]" aria-live="polite">
+          <div className="flex items-center gap-2 text-[#F4ECD8]" aria-live="polite">
             <ShoppingCart size={18} className="shrink-0" />
             <span className="text-sm">{interpolate(t.cart.count, { qty: order.totalQty })}</span>
-            <strong className="whitespace-nowrap">{exchange ? formatSyp(order.total, language) : "—"}</strong>
-          </p>
+            <OrderTotal order={order} exchange={exchange} />
+          </div>
           <button
             type="button"
             onClick={onOpen}
