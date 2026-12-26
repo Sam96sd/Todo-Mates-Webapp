@@ -3,8 +3,8 @@ export interface PublicExchange {
   /** Final rate, margin already included. */
   rate: number;
   roundStep: number;
-  /** Set only when an automatic source supplied the rate (its licence requires a visible credit). */
-  source: string | null;
+  /** Automatic sources behind the rate. SYPNow's licence requires a visible credit. */
+  sources: string[];
 }
 
 /** Prices always round UP to the next multiple of `step`, so rounding never sells below the rate. */

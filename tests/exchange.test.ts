@@ -6,6 +6,7 @@ import {
   getExchange,
   pickRate,
   saveExchangeConfig,
+  toNewPounds,
   toPublicExchange,
   validateConfig,
   type ExchangeState,
@@ -15,10 +16,10 @@ const empty: ExchangeState = { rate: null, source: null, updatedAt: null, result
 const good: ExchangeState = { rate: 142, source: "A", updatedAt: new Date().toISOString(), results: [] };
 let calls = 0;
 
-function mockFetch(respond: () => Response) {
-  globalThis.fetch = (async () => {
+function mockFetch(respond: (url: string) => Response) {
+  globalThis.fetch = (async (url: string) => {
     calls++;
-    return respond();
+    return respond(String(url));
   }) as typeof fetch;
 }
 const quote = (sell: number, unit = "SYP_NEW") =>
@@ -53,12 +54,17 @@ test("old-pound, broken and wildly different numbers are rejected", () => {
   assert.equal(checkRate(150, good), null);
 });
 
+test("sp-today numbers in old pounds become new pounds", () => {
+  assert.equal(toNewPounds(14550), 145.5);
+  assert.equal(toNewPounds(142), 142);
+});
+
 test("margin applies in auto mode only", () => {
   assert.equal(toPublicExchange(DEFAULT_CONFIG, good).rate, 143);
   assert.deepEqual(toPublicExchange({ ...DEFAULT_CONFIG, mode: "manual", manualRate: 145 }, good), {
     rate: 145,
     roundStep: 10,
-    source: null,
+    sources: [],
   });
   assert.equal(toPublicExchange(DEFAULT_CONFIG, empty).rate, 143);
 });
@@ -90,4 +96,31 @@ test("full flow: one call an hour, forced refresh, errors, manual mode", async (
 
   await saveExchangeConfig({ ...DEFAULT_CONFIG, mode: "manual", manualRate: 150 });
   assert.equal((await getExchange()).exchange.rate, 150);
+});
+
+test("two sources: highest wins, and sp-today keeps its small quota", async () => {
+  process.env.SPTODAY_API_KEY = "test";
+  await saveExchangeConfig(DEFAULT_CONFIG);
+  let spCalls = 0;
+  let spSell = 14600;
+  mockFetch((url) => {
+    if (url.includes("sypnow.com")) return quote(142);
+    spCalls++;
+    return Response.json({
+      ok: true,
+      data: { currency: { code: "USD", cities: { damascus: { buy: 14500, sell: spSell } }, updated_at: new Date().toISOString() } },
+    });
+  });
+  const first = await getExchange({ force: true });
+  assert.equal(first.exchange.rate, 147);
+  assert.deepEqual(first.exchange.sources, ["sp-today", "SYPNow"]);
+
+  spSell = 14100;
+  assert.equal((await getExchange({ force: true })).exchange.rate, 147);
+  assert.equal(spCalls, 1);
+
+  mockFetch((url) => (url.includes("sypnow.com") ? quote(148) : new Response("", { status: 500 })));
+  const second = await getExchange({ force: true });
+  assert.equal(second.exchange.rate, 149);
+  assert.equal(second.admin.state.source, "SYPNow");
 });

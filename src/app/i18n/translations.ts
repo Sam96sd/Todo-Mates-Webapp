@@ -74,12 +74,12 @@ export const translations = {
     exchange: {
       priceNote: "Prices are in new Syrian pounds",
       title: "Dollar rate",
-      unitNote: "All values are in new Syrian pounds (1 new = 100 old). Product prices stay in dollars and are converted automatically.",
+      unitNote: "Automatic uses the higher sell rate of SYPNow (hourly) and sp-today (every 8 hours). All values are in new Syrian pounds (1 new = 100 old). Product prices stay in dollars and are converted automatically.",
       auto: "Automatic",
       manual: "Manual",
       manualRate: "Manual dollar rate",
       manualHint: "Used exactly as typed, with no margin.",
-      manualHintAuto: "Backup if the automatic source has never worked.",
+      manualHintAuto: "Backup if no automatic rate has ever arrived.",
       margin: "Margin on the rate",
       marginHint: "1 new = 100 old. Added to the market rate.",
       roundStep: "Round prices up to",
@@ -279,7 +279,7 @@ export const translations = {
     exchange: {
       priceNote: "الأسعار بالليرة السورية الجديدة",
       title: "سعر صرف الدولار",
-      unitNote: "كل القيم بالليرة السورية الجديدة (1 جديدة = 100 قديمة). تبقى أسعار المنتجات بالدولار وتتحول تلقائياً.",
+      unitNote: "التلقائي يأخذ سعر المبيع الأغلى بين SYPNow (كل ساعة) وsp-today (كل 8 ساعات). كل القيم بالليرة السورية الجديدة (1 جديدة = 100 قديمة). تبقى أسعار المنتجات بالدولار وتتحول تلقائياً.",
       auto: "تلقائي",
       manual: "يدوي",
       manualRate: "سعر الدولار اليدوي",

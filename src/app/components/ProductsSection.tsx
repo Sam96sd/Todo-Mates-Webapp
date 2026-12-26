@@ -279,7 +279,7 @@ export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, 
             </h2>
             <p style={{ color: "#6B5340", fontSize: "0.85rem", marginTop: "4px" }}>
               {t.exchange.priceNote}
-              {exchange?.source === "SYPNow" && (
+              {exchange?.sources.includes("SYPNow") && (
                 <>
                   {" · "}
                   <a href="https://sypnow.com" target="_blank" rel="noopener" style={{ color: "inherit", textDecoration: "underline" }}>

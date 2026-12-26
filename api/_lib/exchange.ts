@@ -14,6 +14,8 @@ export interface SourceResult {
   name: string;
   rate: number | null;
   error: string | null;
+  /** When the source was last called. Missing if it has never been called. */
+  checkedAt?: string;
 }
 
 export interface ExchangeState {
@@ -38,17 +40,28 @@ const MAX_RATE = 2000;
 const MAX_JUMP = 0.3;
 const RECENT_MS = 3 * 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 4000;
+const HOUR_MS = 60 * 60 * 1000;
+/** A quote older than this is not today's market. */
+const MAX_QUOTE_AGE_MS = 3 * 24 * HOUR_MS;
 
 interface RateSource {
   name: string;
   envKey: string;
+  /** Hours between calls, chosen to stay inside the free monthly quota. */
+  intervalHours: number;
   fetchSellRate: (apiKey: string) => Promise<number>;
+}
+
+function assertFresh(quotedAt: unknown) {
+  const time = Date.parse(String(quotedAt));
+  if (Number.isFinite(time) && Date.now() - time > MAX_QUOTE_AGE_MS) throw new Error("Quote is out of date");
 }
 
 const SOURCES: RateSource[] = [
   {
     name: "SYPNow",
     envKey: "SYPNOW_API_KEY",
+    intervalHours: 1,
     // Docs: https://sypnow.com/en/api. Free plan: 1,000 requests a month, so one call an hour fits.
     async fetchSellRate(apiKey) {
       const res = await fetch("https://sypnow.com/api/v1/rates/latest?type=market&pair=USD_SYP", {
@@ -59,10 +72,33 @@ const SOURCES: RateSource[] = [
       const body: any = await res.json();
       if (body?.meta?.unit && body.meta.unit !== "SYP_NEW") throw new Error(`Unexpected unit ${body.meta.unit}`);
       const quote = body?.data?.find?.((q: any) => q.pair === "USD_SYP" && q.sourceType === "market");
+      assertFresh(quote?.timestamp);
       return Number(quote?.sell);
     },
   },
+  {
+    name: "sp-today",
+    envKey: "SPTODAY_API_KEY",
+    // Docs: https://api-v2.sp-today.com/api-dashboard/docs. Free plan: 100 requests a month.
+    intervalHours: 8,
+    async fetchSellRate(apiKey) {
+      const res = await fetch("https://api-v2.sp-today.com/api/v1/currency/usd?lang=en", {
+        headers: { "X-API-Key": apiKey, Accept: "application/json" },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body: any = await res.json();
+      const currency = body?.data?.currency;
+      assertFresh(currency?.updated_at);
+      return toNewPounds(Number(currency?.cities?.damascus?.sell));
+    },
+  },
 ];
+
+/** sp-today does not state its unit and its docs show old pounds. The two scales cannot overlap. */
+export function toNewPounds(rate: number): number {
+  return rate > MAX_RATE ? rate / 100 : rate;
+}
 
 export function checkRate(rate: number, previous: ExchangeState, now = Date.now()): string | null {
   if (!Number.isFinite(rate) || rate < MIN_RATE || rate > MAX_RATE) return "Rate out of range";
@@ -84,9 +120,11 @@ export function pickRate(results: SourceResult[], previous: ExchangeState, now =
 
 export function toPublicExchange(config: ExchangeConfig, state: ExchangeState): PublicExchange {
   if (config.mode === "auto" && state.rate) {
-    return { rate: state.rate + config.margin, roundStep: config.roundStep, source: state.source };
+    const names = [state.source, ...state.results.filter((r) => r.rate !== null).map((r) => r.name)];
+    const sources = [...new Set(names.filter((name): name is string => Boolean(name)))];
+    return { rate: state.rate + config.margin, roundStep: config.roundStep, sources };
   }
-  return { rate: config.manualRate, roundStep: config.roundStep, source: null };
+  return { rate: config.manualRate, roundStep: config.roundStep, sources: [] };
 }
 
 export function validateConfig(input: any): ExchangeConfig | null {
@@ -149,17 +187,25 @@ async function claimHourlySlot(): Promise<boolean> {
   return rowCount > 0;
 }
 
-async function refreshRate(previous: ExchangeState) {
+async function refreshRate(previous: ExchangeState, force: boolean) {
   const results = await Promise.all(
-    SOURCES.map(async ({ name, envKey, fetchSellRate }): Promise<SourceResult> => {
+    SOURCES.map(async ({ name, envKey, intervalHours, fetchSellRate }): Promise<SourceResult> => {
       const apiKey = process.env[envKey];
       if (!apiKey) return { name, rate: null, error: `${envKey} is not set` };
+      // "Check now" skips the wait, except for a slow-interval source that is already working:
+      // that would burn its small quota.
+      const last = previous.results.find((r) => r.name === name);
+      const mustWait = !force || (intervalHours > 1 && last?.rate != null);
+      const age = last?.checkedAt ? Date.now() - Date.parse(last.checkedAt) : Infinity;
+      // One minute of slack keeps hourly runs from drifting to every second hour.
+      if (last && mustWait && age < intervalHours * HOUR_MS - 60_000) return last;
+      const checkedAt = new Date().toISOString();
       try {
         const rate = await fetchSellRate(apiKey);
         const problem = checkRate(rate, previous);
-        return problem ? { name, rate: null, error: problem } : { name, rate, error: null };
+        return problem ? { name, rate: null, error: problem, checkedAt } : { name, rate, error: null, checkedAt };
       } catch (error) {
-        return { name, rate: null, error: error instanceof Error ? error.message : "Request failed" };
+        return { name, rate: null, error: error instanceof Error ? error.message : "Request failed", checkedAt };
       }
     })
   );
@@ -175,10 +221,10 @@ export async function getExchange(options: { force?: boolean } = {}) {
 
   if (options.force) {
     await sql`UPDATE exchange_settings SET attempted_at = NOW() WHERE id = 1`;
-    await refreshRate(row.state);
+    await refreshRate(row.state, true);
     row = await readRow();
   } else if (isDue && (await claimHourlySlot())) {
-    await refreshRate(row.state);
+    await refreshRate(row.state, false);
     row = await readRow();
   }
 
