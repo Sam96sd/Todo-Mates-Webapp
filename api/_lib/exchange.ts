@@ -217,13 +217,19 @@ export async function getExchange(options: { force?: boolean } = {}) {
   await ensureTable();
   let row = await readRow();
   const lastAttempt = row.attempted_at ? new Date(row.attempted_at).getTime() : 0;
-  const isDue = row.config.mode === "auto" && Date.now() - lastAttempt > 60 * 60 * 1000;
+  // Previews share this database but may have no keys. They must not take the hourly slot from the live site.
+  const ready = SOURCES.filter((s) => process.env[s.envKey]);
+  const isActive = row.config.mode === "auto" && ready.length > 0;
+  const isDue = isActive && Date.now() - lastAttempt > HOUR_MS;
+  // A newly added key is used at once instead of waiting for the next hour.
+  const hasNewSource =
+    isActive && ready.some((s) => !row.state.results.find((r) => r.name === s.name)?.checkedAt);
 
   if (options.force) {
     await sql`UPDATE exchange_settings SET attempted_at = NOW() WHERE id = 1`;
     await refreshRate(row.state, true);
     row = await readRow();
-  } else if (isDue && (await claimHourlySlot())) {
+  } else if (hasNewSource || (isDue && (await claimHourlySlot()))) {
     await refreshRate(row.state, false);
     row = await readRow();
   }

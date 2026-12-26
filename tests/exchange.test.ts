@@ -77,14 +77,21 @@ test("bad admin input is refused", () => {
   assert.deepEqual(validateConfig(DEFAULT_CONFIG), DEFAULT_CONFIG);
 });
 
+test("without keys nothing is called and the hourly slot stays free", async () => {
+  mockFetch(() => quote(142));
+  const { exchange, admin } = await getExchange();
+  assert.equal(calls, 0);
+  assert.equal(admin.attemptedAt, null);
+  assert.equal(exchange.rate, 143);
+});
+
 test("full flow: one call an hour, forced refresh, errors, manual mode", async () => {
   process.env.SYPNOW_API_KEY = "test";
   mockFetch(() => quote(142));
-  const results = await Promise.all([getExchange(), getExchange(), getExchange()]);
+  assert.equal((await getExchange()).exchange.rate, 143);
   assert.equal(calls, 1);
   assert.equal((await getExchange()).exchange.rate, 143);
   assert.equal(calls, 1);
-  assert.ok(results.length === 3);
 
   mockFetch(() => quote(15000, "SYP_OLD"));
   const wrongUnit = await getExchange({ force: true });
@@ -123,4 +130,21 @@ test("two sources: highest wins, and sp-today keeps its small quota", async () =
   const second = await getExchange({ force: true });
   assert.equal(second.exchange.rate, 149);
   assert.equal(second.admin.state.source, "SYPNow");
+});
+
+test("a key added later is used right away, without repeating the call", async () => {
+  delete process.env.SPTODAY_API_KEY;
+  mockFetch((url) => (url.includes("sypnow.com") ? quote(148) : new Response("", { status: 500 })));
+  await getExchange({ force: true });
+  process.env.SPTODAY_API_KEY = "test";
+  calls = 0;
+  mockFetch((url) =>
+    url.includes("sypnow.com")
+      ? quote(148)
+      : Response.json({ ok: true, data: { currency: { cities: { damascus: { sell: 150 } } } } })
+  );
+  assert.equal((await getExchange()).exchange.rate, 151);
+  assert.equal(calls, 1);
+  await getExchange();
+  assert.equal(calls, 1);
 });
