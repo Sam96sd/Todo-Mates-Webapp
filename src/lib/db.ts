@@ -12,7 +12,7 @@ const memoryDb = {
       description: "Classic Argentine yerba mate with a smooth, balanced flavour. Perfect for beginners and connoisseurs alike.",
       name_ar: "تاراغوي ماتا ٥٠٠غ",
       description_ar: "يربا ماتي كلاسيكية مستوردة من الأرجنتين بنكهة متوازنة وسلسة للبدء في الشرب.",
-      price: 25000,
+      price: 8,
       category: "mate" as const,
       image_url: "https://images.unsplash.com/photo-1543362906-acfc16c67564?q=80&w=600&auto=format&fit=crop",
       sort_order: 0,
@@ -25,7 +25,7 @@ const memoryDb = {
       description: "Traditional strong mate with a rich earthy taste. A staple across Argentina for centuries.",
       name_ar: "كروز دي مالتا ٥٠٠غ",
       description_ar: "نكهة تقليدية قوية ذات طعم عميق لتجربة متكاملة للأشخاص المحبين لزيادة النكهة.",
-      price: 27000,
+      price: 15,
       category: "mate" as const,
       image_url: "https://images.unsplash.com/photo-1576092768241-dec231879fc3?q=80&w=600&auto=format&fit=crop",
       sort_order: 1,
@@ -38,7 +38,7 @@ const memoryDb = {
       description: "Handcrafted alpaca metal straw with a filter tip, ideal for loose yerba mate. Durable and elegant.",
       name_ar: "مصاصة ألباكا أصيلة",
       description_ar: "نكهة أرجنتينية يدوية الصنع تمنحك فلترة مثالية، تدوم طويلاً وحمل مريح في اليد.",
-      price: 18000,
+      price: 12.5,
       category: "bombilla" as const,
       image_url: "https://images.unsplash.com/photo-1515694346937-94d85e41e6f0?q=80&w=600&auto=format&fit=crop",
       sort_order: 2,
@@ -55,7 +55,8 @@ const memoryDb = {
     { min_qty: 3, discount_pct: 5 },
     { min_qty: 5, discount_pct: 10 },
     { min_qty: 10, discount_pct: 15 }
-  ]
+  ],
+  exchange: null as null | { config: any; state: any; attempted_at: Date | null }
 };
 
 // SQL string parser and dynamic interpreter for memory fallback
@@ -189,6 +190,26 @@ export async function dbQuery(strings: TemplateStringsArray, ...values: any[]): 
   if (query.includes("INSERT INTO discount_tiers")) {
     const [min_qty, discount_pct] = values;
     memoryDb.discountTiers.push({ min_qty, discount_pct });
+    return { rows: [], rowCount: 1 };
+  }
+
+  // 10. exchange_settings (one row)
+  if (query.includes("exchange_settings")) {
+    if (query.startsWith("CREATE TABLE")) return { rows: [], rowCount: 0 };
+    if (query.startsWith("INSERT")) {
+      memoryDb.exchange ??= { config: JSON.parse(values[0]), state: JSON.parse(values[1]), attempted_at: null };
+      return { rows: [], rowCount: 1 };
+    }
+    const row = memoryDb.exchange;
+    if (!row) return { rows: [], rowCount: 0 };
+    if (query.startsWith("SELECT")) return { rows: [{ ...row }], rowCount: 1 };
+    if (query.includes("SET config")) row.config = JSON.parse(values[0]);
+    else if (query.includes("SET state")) row.state = JSON.parse(values[0]);
+    else {
+      const isDue = !row.attempted_at || Date.now() - row.attempted_at.getTime() > 60 * 60 * 1000;
+      if (query.includes("INTERVAL") && !isDue) return { rows: [], rowCount: 0 };
+      row.attempted_at = new Date();
+    }
     return { rows: [], rowCount: 1 };
   }
 

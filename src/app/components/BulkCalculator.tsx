@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus, Minus, Pencil, Check, X, Trash2, MessageCircle } from "lucide-react";
 import type { Product } from "./ProductsSection";
 import type { CartItem } from "../../lib/cart";
+import { formatSyp, roundUpTo, usdToSyp, type PublicExchange } from "../../lib/pricing";
 import { buildWhatsAppUrl } from "../../lib/whatsapp";
 import { useLanguage, interpolate } from "../i18n/LanguageContext";
 import { getLocalizedProduct } from "../i18n/translations";
@@ -13,6 +14,7 @@ interface BulkTier {
 
 interface BulkCalculatorProps {
   products: Product[];
+  exchange: PublicExchange | null;
   tiers: BulkTier[];
   cartItems: CartItem[];
   onAddToCart: (productId: string, qty: number) => void;
@@ -25,6 +27,7 @@ interface BulkCalculatorProps {
 
 export function BulkCalculator({
   products,
+  exchange,
   tiers,
   cartItems,
   onAddToCart,
@@ -43,10 +46,9 @@ export function BulkCalculator({
   const fontFamily = isRTL ? "'Cairo', sans-serif" : "'Lato', sans-serif";
   const serifFamily = isRTL ? "'Cairo', sans-serif" : "'Playfair Display', serif";
 
-  const formatPrice = (amount: number) =>
-    language === "ar"
-      ? `${amount.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} $`
-      : `$${amount.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  // Every amount below is in new Syrian pounds, built from the same rounded unit price the product cards show.
+  const formatPrice = (amount: number) => (exchange ? formatSyp(amount, language) : "—");
+  const unitPrice = (product: Product) => (exchange ? usdToSyp(product.price, exchange) : 0);
 
   const getDiscount = (quantity: number): number => {
     const applicable = [...tiers]
@@ -59,9 +61,9 @@ export function BulkCalculator({
   const discountPct = getDiscount(totalQty);
   const subtotal = cartItems.reduce((sum, item) => {
     const product = products.find((p) => p.id === item.productId);
-    return sum + (product?.price ?? 0) * item.qty;
+    return sum + (product ? unitPrice(product) : 0) * item.qty;
   }, 0);
-  const discounted = subtotal * (1 - discountPct / 100);
+  const discounted = roundUpTo(subtotal * (1 - discountPct / 100), exchange?.roundStep ?? 1);
   const savings = subtotal - discounted;
 
   const addToCart = () => {
@@ -110,7 +112,7 @@ export function BulkCalculator({
         const product = products.find((p) => p.id === item.productId);
         if (!product) return null;
         const localized = getLocalizedProduct(product, language);
-        return `• ${localized.name} × ${item.qty} — ${formatPrice(product.price * item.qty)}`;
+        return `• ${localized.name} × ${item.qty} — ${formatPrice(unitPrice(product) * item.qty)}`;
       })
       .filter(Boolean);
 
@@ -124,6 +126,7 @@ export function BulkCalculator({
         `المجموع الفرعي: ${formatPrice(subtotal)}`,
         ...(discountPct > 0 ? [`خصم الجملة (${discountPct}%): − ${formatPrice(savings)}`] : []),
         `الإجمالي: ${formatPrice(discounted)}`,
+        "(الأسعار بالليرة السورية الجديدة)",
         "",
         "شكراً!",
       ].join("\n");
@@ -138,6 +141,7 @@ export function BulkCalculator({
       `Subtotal: ${formatPrice(subtotal)}`,
       ...(discountPct > 0 ? [`Bulk discount (${discountPct}%): − ${formatPrice(savings)}`] : []),
       `Total: ${formatPrice(discounted)}`,
+      "(Prices are in new Syrian pounds)",
       "",
       "Thank you!",
     ].join("\n");
@@ -206,7 +210,7 @@ export function BulkCalculator({
                     const localized = getLocalizedProduct(p, language);
                     return (
                       <option key={p.id} value={p.id} style={{ backgroundColor: "#2D5016" }}>
-                        {localized.name} — {formatPrice(p.price)}
+                        {localized.name} — {formatPrice(unitPrice(p))}
                       </option>
                     );
                   })}
@@ -302,7 +306,7 @@ export function BulkCalculator({
                     const product = products.find((p) => p.id === item.productId);
                     if (!product) return null;
                     const localized = getLocalizedProduct(product, language);
-                    const lineTotal = product.price * item.qty;
+                    const lineTotal = unitPrice(product) * item.qty;
 
                     return (
                       <div
@@ -320,7 +324,7 @@ export function BulkCalculator({
                               {localized.name}
                             </p>
                             <p style={{ color: "rgba(244,236,216,0.55)", fontSize: "0.78rem", marginTop: "2px" }}>
-                              {formatPrice(product.price)} × {item.qty}
+                              {formatPrice(unitPrice(product))} × {item.qty}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">

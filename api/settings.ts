@@ -1,5 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { requireAdmin } from "./_lib/auth.js";
+import { setReadCache } from "./_lib/cache.js";
+import { getExchange, saveExchangeConfig, validateConfig } from "./_lib/exchange.js";
 import {
   getContactInfo,
   listDiscountTiers,
@@ -10,14 +12,24 @@ import {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     if (req.method === "GET") {
-      const [contact, discountTiers] = await Promise.all([getContactInfo(), listDiscountTiers()]);
-      return res.status(200).json({ contact, discountTiers });
+      const [contact, discountTiers, { exchange, admin }] = await Promise.all([
+        getContactInfo(),
+        listDiscountTiers(),
+        getExchange(),
+      ]);
+      const isAdmin = setReadCache(req, res);
+      return res.status(200).json({ contact, discountTiers, exchange, ...(isAdmin && { exchangeAdmin: admin }) });
     }
 
     if (!requireAdmin(req, res)) return;
 
     if (req.method === "PUT") {
-      const { contact, discountTiers } = req.body ?? {};
+      const { contact, discountTiers, exchange: exchangeInput, refreshExchange } = req.body ?? {};
+      if (exchangeInput) {
+        const config = validateConfig(exchangeInput);
+        if (!config) return res.status(400).json({ error: "Invalid exchange settings" });
+        await saveExchangeConfig(config);
+      }
       let nextContact = await getContactInfo();
       let nextTiers = await listDiscountTiers();
 
@@ -33,7 +45,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         nextTiers = await replaceDiscountTiers(discountTiers);
       }
 
-      return res.status(200).json({ contact: nextContact, discountTiers: nextTiers });
+      const { exchange, admin } = await getExchange({ force: Boolean(refreshExchange) });
+      return res
+        .status(200)
+        .json({ contact: nextContact, discountTiers: nextTiers, exchange, exchangeAdmin: admin });
     }
 
     res.setHeader("Allow", "GET, PUT");

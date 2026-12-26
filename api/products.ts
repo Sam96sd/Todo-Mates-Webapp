@@ -1,11 +1,13 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { requireAdmin } from "./_lib/auth.js";
+import { setReadCache } from "./_lib/cache.js";
 import { createProduct, deleteProduct, listProducts, updateProduct } from "./_lib/products.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     if (req.method === "GET") {
       const products = await listProducts();
+      setReadCache(req, res);
       return res.status(200).json(products);
     }
 

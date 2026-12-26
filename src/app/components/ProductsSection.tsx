@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, X, Check, Package, ZoomIn, ChevronUp, ChevronDown
 import { useLanguage } from "../i18n/LanguageContext";
 import { getLocalizedProduct } from "../i18n/translations";
 import { uploadProductImage } from "../../lib/api";
+import { formatSyp, usdToSyp, type PublicExchange } from "../../lib/pricing";
 import { compressImageForUpload, optimizeProductImageUrl, validateImageFile } from "../../lib/images";
 import {
   Dialog,
@@ -29,6 +30,8 @@ export interface Product {
 
 interface ProductsSectionProps {
   products: Product[];
+  exchange: PublicExchange | null;
+  isLoading: boolean;
   onAdd: (p: Omit<Product, "id">) => Promise<void>;
   onEdit: (p: Product) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -105,7 +108,7 @@ function SoldOutBadge({ isRTL }: { isRTL: boolean }) {
   );
 }
 
-export function ProductsSection({ products, onAdd, onEdit, onDelete, onReorder, onAddToCart, isAdmin }: ProductsSectionProps) {
+export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, onDelete, onReorder, onAddToCart, isAdmin }: ProductsSectionProps) {
   const [filter, setFilter] = useState<Category | "all">("all");
   const [showForm, setShowForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -274,6 +277,17 @@ export function ProductsSection({ products, onAdd, onEdit, onDelete, onReorder, 
             <h2 style={{ fontFamily: serifFamily, color: "#2C1A0E", fontSize: "2rem", fontWeight: 700 }}>
               {t.products.title}
             </h2>
+            <p style={{ color: "#6B5340", fontSize: "0.85rem", marginTop: "4px" }}>
+              {t.exchange.priceNote}
+              {exchange?.source === "SYPNow" && (
+                <>
+                  {" · "}
+                  <a href="https://sypnow.com" target="_blank" rel="noopener" style={{ color: "inherit", textDecoration: "underline" }}>
+                    <bdi>Data: SYPNow</bdi>
+                  </a>
+                </>
+              )}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {FILTER_OPTIONS.map((cat) => (
@@ -318,7 +332,13 @@ export function ProductsSection({ products, onAdd, onEdit, onDelete, onReorder, 
           </div>
         </div>
 
-        {filtered.length === 0 ? (
+        {isLoading ? (
+          <div role="status" aria-label={t.products.loading} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="animate-pulse" style={{ height: "460px", borderRadius: "8px", backgroundColor: "#EDE0C4" }} />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="text-center py-16">
             <Package size={40} style={{ color: "#D4C5A0", margin: "0 auto 12px" }} />
             <p style={{ color: "#6B5340" }}>
@@ -485,7 +505,10 @@ export function ProductsSection({ products, onAdd, onEdit, onDelete, onReorder, 
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {language === "ar" ? `${p.price.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} $` : `$${p.price.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`}
+                        {exchange ? formatSyp(usdToSyp(p.price, exchange), language) : "—"}
+                        {isAdmin && (
+                          <bdi style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, color: "#6B5340" }}>${p.price}</bdi>
+                        )}
                       </p>
                     </div>
                     <p style={{ color: "#6B5340", fontSize: "0.88rem", lineHeight: 1.6 }}>{localized.description}</p>

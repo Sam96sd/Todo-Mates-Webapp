@@ -1,4 +1,8 @@
 import type { Product } from "../app/components/ProductsSection";
+import type { AdminExchange, ExchangeConfig } from "../../api/_lib/exchange";
+import type { PublicExchange } from "./pricing";
+
+export type { AdminExchange, ExchangeConfig };
 
 export interface ContactInfo {
   whatsapp: string;
@@ -14,6 +18,9 @@ export interface DiscountTier {
 export interface StoreSettings {
   contact: ContactInfo;
   discountTiers: DiscountTier[];
+  exchange: PublicExchange;
+  /** Present only when the request is signed in as admin. */
+  exchangeAdmin?: AdminExchange;
 }
 
 const ADMIN_TOKEN_KEY = "mate-admin-token";
@@ -31,7 +38,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      // Plain GETs must match the preload links in index.html, so they carry no extra headers.
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...options.headers,
     },
   });
@@ -48,6 +56,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 function adminHeaders(): HeadersInit {
   const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/** The admin skips the edge cache so saved changes show up at once. */
+function readStore<T>(path: string): Promise<T> {
+  return sessionStorage.getItem(ADMIN_TOKEN_KEY)
+    ? request<T>(`${path}?admin=1`, { headers: adminHeaders() })
+    : request<T>(path);
 }
 
 export function setAdminToken(password: string) {
@@ -72,7 +87,7 @@ export async function verifyAdminPassword(password: string): Promise<boolean> {
 }
 
 export async function fetchProducts(): Promise<Product[]> {
-  return request<Product[]>("/api/products");
+  return readStore<Product[]>("/api/products");
 }
 
 export async function createProduct(data: Omit<Product, "id">): Promise<Product> {
@@ -135,7 +150,7 @@ export async function uploadProductImage(imageDataUrl: string): Promise<string> 
 }
 
 export async function fetchSettings(): Promise<StoreSettings> {
-  return request<StoreSettings>("/api/settings");
+  return readStore<StoreSettings>("/api/settings");
 }
 
 export async function updateContactInfo(contact: ContactInfo): Promise<StoreSettings> {
@@ -151,5 +166,21 @@ export async function updateDiscountTiers(discountTiers: DiscountTier[]): Promis
     method: "PUT",
     headers: adminHeaders(),
     body: JSON.stringify({ discountTiers }),
+  });
+}
+
+export async function updateExchange(exchange: ExchangeConfig): Promise<StoreSettings> {
+  return request<StoreSettings>("/api/settings", {
+    method: "PUT",
+    headers: adminHeaders(),
+    body: JSON.stringify({ exchange }),
+  });
+}
+
+export async function refreshExchange(): Promise<StoreSettings> {
+  return request<StoreSettings>("/api/settings", {
+    method: "PUT",
+    headers: adminHeaders(),
+    body: JSON.stringify({ refreshExchange: true }),
   });
 }

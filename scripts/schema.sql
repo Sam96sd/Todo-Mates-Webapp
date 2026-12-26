@@ -31,3 +31,11 @@ CREATE TABLE IF NOT EXISTS contact_settings (
 INSERT INTO contact_settings (id, whatsapp, instagram, facebook)
 VALUES (1, '', '', '')
 ON CONFLICT (id) DO NOTHING;
+
+-- Dollar rate used to show prices in new Syrian pounds (also created on demand by api/_lib/exchange.ts)
+CREATE TABLE IF NOT EXISTS exchange_settings (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  config JSONB NOT NULL,
+  state JSONB NOT NULL,
+  attempted_at TIMESTAMPTZ
+);

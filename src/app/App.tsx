@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { lazy, Suspense, useState, useEffect, useCallback } from "react";
 import { Navbar } from "./components/Navbar";
 import { Hero } from "./components/Hero";
 import { ProductsSection, type Product } from "./components/ProductsSection";
@@ -6,6 +6,7 @@ import { BulkCalculator } from "./components/BulkCalculator";
 import { AboutSection } from "./components/AboutSection";
 import { FAQChatbot } from "./components/FAQChatbot";
 import { Footer } from "./components/Footer";
+import type { PublicExchange } from "../lib/pricing";
 import { useLanguage } from "./i18n/LanguageContext";
 import { addCartItem, removeCartItem, updateCartItemQty, type CartItem } from "../lib/cart";
 import {
@@ -17,12 +18,22 @@ import {
   reorderProducts,
   updateContactInfo,
   updateDiscountTiers,
+  updateExchange,
+  refreshExchange,
   verifyAdminPassword,
   setAdminToken,
   clearAdminToken,
   type ContactInfo,
   type DiscountTier,
+  type StoreSettings,
+  type AdminExchange,
+  type ExchangeConfig,
 } from "../lib/api";
+
+// Only the admin downloads this panel.
+const ExchangeRatePanel = lazy(() =>
+  import("./components/ExchangeRatePanel").then((m) => ({ default: m.ExchangeRatePanel }))
+);
 
 export default function App() {
   // MARKER-MAKE-KIT-INVOKED
@@ -36,6 +47,8 @@ export default function App() {
     instagram: "",
     facebook: "https://www.facebook.com/share/1PQrbmGZs2/",
   });
+  const [exchange, setExchange] = useState<PublicExchange | null>(null);
+  const [exchangeAdmin, setExchangeAdmin] = useState<AdminExchange | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [activeSection, setActiveSection] = useState("home");
   const [isLoading, setIsLoading] = useState(true);
@@ -56,20 +69,26 @@ export default function App() {
     }
   }, []);
 
+  const applySettings = useCallback((settings: StoreSettings) => {
+    setTiers(settings.discountTiers);
+    setContactInfo(settings.contact);
+    setExchange(settings.exchange);
+    setExchangeAdmin(settings.exchangeAdmin ?? null);
+  }, []);
+
   const loadStoreData = useCallback(async () => {
     setLoadError(null);
     try {
       const [productsData, settingsData] = await Promise.all([fetchProducts(), fetchSettings()]);
       setProducts(productsData);
-      setTiers(settingsData.discountTiers);
-      setContactInfo(settingsData.contact);
+      applySettings(settingsData);
     } catch (err) {
       console.error(err);
       setLoadError("Could not load store data. Please refresh the page.");
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [applySettings]);
 
   useEffect(() => {
     loadStoreData();
@@ -115,6 +134,8 @@ export default function App() {
         setIsAdmin(true);
         setIsAuthModalOpen(false);
         setAuthPasswordInput("");
+        // Reload with the admin token to get fresh data and the exchange settings.
+        void loadStoreData();
       } else {
         setAuthError(t.admin.incorrectPassword);
       }
@@ -159,32 +180,20 @@ export default function App() {
   };
 
   const handleUpdateTiers = async (nextTiers: DiscountTier[]) => {
-    const settings = await updateDiscountTiers(nextTiers);
-    setTiers(settings.discountTiers);
+    applySettings(await updateDiscountTiers(nextTiers));
   };
 
   const handleUpdateContact = async (info: ContactInfo) => {
-    const settings = await updateContactInfo(info);
-    setContactInfo(settings.contact);
+    applySettings(await updateContactInfo(info));
   };
 
-  if (isLoading) {
-    return (
-      <div
-        style={{
-          fontFamily,
-          minHeight: "100vh",
-          backgroundColor: "#F4ECD8",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: "#2C1A0E",
-        }}
-      >
-        Loading store…
-      </div>
-    );
-  }
+  const handleSaveExchange = async (config: ExchangeConfig) => {
+    applySettings(await updateExchange(config));
+  };
+
+  const handleRefreshExchange = async () => {
+    applySettings(await refreshExchange());
+  };
 
   return (
     <div style={{ fontFamily, minHeight: "100vh", backgroundColor: "#F4ECD8" }}>
@@ -227,8 +236,20 @@ export default function App() {
 
       <Hero onNavigate={setActiveSection} />
 
+      {isAdmin && exchangeAdmin && (
+        <Suspense fallback={null}>
+          <ExchangeRatePanel
+            exchange={exchangeAdmin}
+            onSave={handleSaveExchange}
+            onRefresh={handleRefreshExchange}
+          />
+        </Suspense>
+      )}
+
       <ProductsSection
         products={products}
+        exchange={exchange}
+        isLoading={isLoading}
         onAdd={handleAddProduct}
         onEdit={handleEditProduct}
         onDelete={handleDeleteProduct}
@@ -239,6 +260,7 @@ export default function App() {
 
       <BulkCalculator
         products={products}
+        exchange={exchange}
         tiers={tiers}
         cartItems={cartItems}
         onAddToCart={handleAddToCart}
