@@ -141,7 +141,7 @@ export const translations = {
       quote:
         '"We guarantee every single product is original from Argentina. No imitations, no shortcuts — just authentic mate, bombillas, and gourds."',
       localDelivery: "Local Delivery — Deir Atiyeh",
-      localDeliveryDesc: "We deliver directly to your door anywhere in Deir Atiyeh. Fast, personal, and reliable. For 150 SYP.",
+      localDeliveryDesc: "We deliver directly to your door anywhere in Deir Atiyeh. Fast, personal, and reliable. For 150 new SYP.",
       nationwide: "Nationwide Shipping — Al-Kodmous",
       nationwideDesc:
         "For orders outside Deir Atiyeh, we ship via Al-Kodmous delivery company to all Syrian cities.",

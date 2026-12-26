@@ -59,7 +59,7 @@ const FAQ_RESPONSES: Record<Language, Array<{ keywords: string[]; answer: string
     },
     {
       keywords: ["محل", "متجر", "ديرعطية", "دير عطية", "عنوان", "مكان", "موقع"],
-      answer: "لا يوجد لدينا محل في ديرعطية حالياً 🏠\nولكن نوفر خدمة توصيل مأجورة داخل ديرعطية بتكلفة **100 ليرة سورية جديدة** (أو 10 آلاف ليرة بالعملة القديمة) لجميع الطلبات!",
+      answer: "لا يوجد لدينا محل في ديرعطية حالياً 🏠\nولكن نوفر خدمة توصيل مأجورة داخل ديرعطية بتكلفة **150 ليرة سورية جديدة** (أو 15 ألف ليرة بالعملة القديمة) لجميع الطلبات!",
     },
     {
       keywords: ["النبك", "نبك", "توصيل للنبك", "شحن للنبك"],
@@ -111,7 +111,7 @@ const FAQ_RESPONSES: Record<Language, Array<{ keywords: string[]; answer: string
     },
     {
       keywords: ["shop", "store", "location", "address", "deir atiyeh", "deir", "atiyeh"],
-      answer: "We do not have a physical shop in Deir Atiyeh at the moment 🏠\nHowever, we offer paid delivery within Deir Atiyeh for just **100 new Syrian Pounds** (or 10,000 old Syrian Pounds) directly to your door!",
+      answer: "We do not have a physical shop in Deir Atiyeh at the moment 🏠\nHowever, we offer paid delivery within Deir Atiyeh for just **150 new Syrian Pounds** (or 15,000 old Syrian Pounds) directly to your door!",
     },
     {
       keywords: ["an-nabk", "nabk", "nabek", "delivery to nabk"],
