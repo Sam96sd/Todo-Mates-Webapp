@@ -3,6 +3,9 @@
   "outputDirectory": "dist",
   "framework": "vite",
   "regions": ["fra1"],
+  "functions": {
+    "api/product-page.ts": { "includeFiles": "dist/index.html" }
+  },
   "headers": [
     {
       "source": "/assets/(.*)",
@@ -10,6 +13,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/p/:slug", "destination": "/api/product-page?slug=:slug" },
     { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
   ]
 }

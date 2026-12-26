@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Plus, Minus, Pencil, Check, X, Trash2, MessageCircle } from "lucide-react";
+import { Plus, Minus, Pencil, Check, X, ShoppingCart } from "lucide-react";
 import type { Product } from "./ProductsSection";
-import type { CartItem } from "../../lib/cart";
-import { formatSyp, roundToNearest, usdToSyp, type PublicExchange } from "../../lib/pricing";
-import { buildWhatsAppUrl } from "../../lib/whatsapp";
+import type { OrderSummary } from "../../lib/order";
+import { formatSyp, usdToSyp, type PublicExchange } from "../../lib/pricing";
 import { useLanguage, interpolate } from "../i18n/LanguageContext";
 import { getLocalizedProduct } from "../i18n/translations";
+import { DiscountNudge } from "./DiscountNudge";
 
 interface BulkTier {
   minQty: number;
@@ -16,12 +16,10 @@ interface BulkCalculatorProps {
   products: Product[];
   exchange: PublicExchange | null;
   tiers: BulkTier[];
-  cartItems: CartItem[];
+  order: OrderSummary<Product>;
   onAddToCart: (productId: string, qty: number) => void;
-  onUpdateCartQty: (productId: string, qty: number) => void;
-  onRemoveFromCart: (productId: string) => void;
+  onOpenCart: () => void;
   onUpdateTiers: (tiers: BulkTier[]) => Promise<void>;
-  whatsapp: string;
   isAdmin: boolean;
 }
 
@@ -29,12 +27,10 @@ export function BulkCalculator({
   products,
   exchange,
   tiers,
-  cartItems,
+  order,
   onAddToCart,
-  onUpdateCartQty,
-  onRemoveFromCart,
+  onOpenCart,
   onUpdateTiers,
-  whatsapp,
   isAdmin,
 }: BulkCalculatorProps) {
   const [pendingProduct, setPendingProduct] = useState<string>("");
@@ -46,25 +42,7 @@ export function BulkCalculator({
   const fontFamily = isRTL ? "'Cairo', sans-serif" : "'Lato', sans-serif";
   const serifFamily = isRTL ? "'Cairo', sans-serif" : "'Playfair Display', serif";
 
-  // Every amount below is in new Syrian pounds, built from the same rounded unit price the product cards show.
-  const formatPrice = (amount: number) => (exchange ? formatSyp(amount, language) : "—");
-  const unitPrice = (product: Product) => (exchange ? usdToSyp(product.price, exchange) : 0);
-
-  const getDiscount = (quantity: number): number => {
-    const applicable = [...tiers]
-      .sort((a, b) => b.minQty - a.minQty)
-      .find((t) => quantity >= t.minQty);
-    return applicable ? applicable.discountPct : 0;
-  };
-
-  const totalQty = cartItems.reduce((sum, item) => sum + item.qty, 0);
-  const discountPct = getDiscount(totalQty);
-  const subtotal = cartItems.reduce((sum, item) => {
-    const product = products.find((p) => p.id === item.productId);
-    return sum + (product ? unitPrice(product) : 0) * item.qty;
-  }, 0);
-  const discounted = roundToNearest(subtotal * (1 - discountPct / 100), exchange?.roundTo ?? 1);
-  const savings = subtotal - discounted;
+  const available = products.filter((p) => !p.sold_out);
 
   const addToCart = () => {
     if (!pendingProduct) return;
@@ -105,52 +83,6 @@ export function BulkCalculator({
   };
 
   const sortedTiers = [...tiers].sort((a, b) => a.minQty - b.minQty);
-
-  const buildOrderMessage = () => {
-    const lines = cartItems
-      .map((item) => {
-        const product = products.find((p) => p.id === item.productId);
-        if (!product) return null;
-        const localized = getLocalizedProduct(product, language);
-        return `• ${localized.name} × ${item.qty} — ${formatPrice(unitPrice(product) * item.qty)}`;
-      })
-      .filter(Boolean);
-
-    if (language === "ar") {
-      return [
-        "مرحباً! أود تقديم طلب من Todo Mates:",
-        "",
-        ...lines,
-        "",
-        `إجمالي القطع: ${totalQty}`,
-        `المجموع الفرعي: ${formatPrice(subtotal)}`,
-        ...(discountPct > 0 ? [`خصم الجملة (${discountPct}%): − ${formatPrice(savings)}`] : []),
-        `الإجمالي: ${formatPrice(discounted)}`,
-        "(الأسعار بالليرة السورية الجديدة)",
-        "",
-        "شكراً!",
-      ].join("\n");
-    }
-
-    return [
-      "Hello! I would like to place an order from Todo Mates:",
-      "",
-      ...lines,
-      "",
-      `Total pieces: ${totalQty}`,
-      `Subtotal: ${formatPrice(subtotal)}`,
-      ...(discountPct > 0 ? [`Bulk discount (${discountPct}%): − ${formatPrice(savings)}`] : []),
-      `Total: ${formatPrice(discounted)}`,
-      "(Prices are in new Syrian pounds)",
-      "",
-      "Thank you!",
-    ].join("\n");
-  };
-
-  const whatsappOrderUrl =
-    cartItems.length > 0 && whatsapp
-      ? buildWhatsAppUrl(whatsapp, buildOrderMessage())
-      : "";
 
   return (
     <section
@@ -206,11 +138,11 @@ export function BulkCalculator({
                   }}
                 >
                   <option value="" style={{ backgroundColor: "#2D5016" }}>{t.bulk.chooseProduct}</option>
-                  {products.map((p) => {
+                  {available.map((p) => {
                     const localized = getLocalizedProduct(p, language);
                     return (
                       <option key={p.id} value={p.id} style={{ backgroundColor: "#2D5016" }}>
-                        {localized.name} — {formatPrice(unitPrice(p))}
+                        {localized.name} — {exchange ? formatSyp(usdToSyp(p.price, exchange), language) : "—"}
                       </option>
                     );
                   })}
@@ -297,202 +229,23 @@ export function BulkCalculator({
                 <Plus size={14} /> {t.bulk.addToOrder}
               </button>
 
-              {cartItems.length > 0 ? (
-                <div className="flex flex-col gap-3">
-                  <h4 style={{ color: "#F4ECD8", fontSize: "0.9rem", fontWeight: 700, marginTop: "4px" }}>
-                    {t.bulk.yourOrder}
-                  </h4>
-                  {cartItems.map((item) => {
-                    const product = products.find((p) => p.id === item.productId);
-                    if (!product) return null;
-                    const localized = getLocalizedProduct(product, language);
-                    const lineTotal = unitPrice(product) * item.qty;
-
-                    return (
-                      <div
-                        key={item.productId}
-                        style={{
-                          padding: "12px",
-                          backgroundColor: "rgba(244,236,216,0.05)",
-                          border: "1px solid rgba(244,236,216,0.12)",
-                          borderRadius: "6px",
-                        }}
-                      >
-                        <div className="flex items-start justify-between gap-3 mb-2">
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <p style={{ color: "#F4ECD8", fontSize: "0.88rem", fontWeight: 600 }}>
-                              {localized.name}
-                            </p>
-                            <p style={{ color: "rgba(244,236,216,0.55)", fontSize: "0.78rem", marginTop: "2px" }}>
-                              {formatPrice(unitPrice(product))} × {item.qty}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span style={{ color: "#F4ECD8", fontSize: "0.88rem", fontWeight: 600 }}>
-                              {formatPrice(lineTotal)}
-                            </span>
-                            <button
-                              onClick={() => onRemoveFromCart(item.productId)}
-                              aria-label={t.bulk.removeItem}
-                              style={{
-                                color: "rgba(244,236,216,0.45)",
-                                cursor: "pointer",
-                                display: "flex",
-                                alignItems: "center",
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => onUpdateCartQty(item.productId, item.qty - 1)}
-                            style={{
-                              width: "28px",
-                              height: "28px",
-                              borderRadius: "50%",
-                              backgroundColor: "rgba(244,236,216,0.1)",
-                              border: "1px solid rgba(244,236,216,0.2)",
-                              color: "#F4ECD8",
-                              cursor: "pointer",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            <Minus size={12} />
-                          </button>
-                          <span style={{ color: "#F4ECD8", fontSize: "0.85rem", minWidth: "24px", textAlign: "center" }}>
-                            {item.qty}
-                          </span>
-                          <button
-                            onClick={() => onUpdateCartQty(item.productId, item.qty + 1)}
-                            style={{
-                              width: "28px",
-                              height: "28px",
-                              borderRadius: "50%",
-                              backgroundColor: "rgba(244,236,216,0.1)",
-                              border: "1px solid rgba(244,236,216,0.2)",
-                              color: "#F4ECD8",
-                              cursor: "pointer",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            <Plus size={12} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  <div
-                    style={{
-                      marginTop: "4px",
-                      padding: "16px",
-                      backgroundColor: discountPct > 0 ? "rgba(197,232,122,0.1)" : "rgba(244,236,216,0.05)",
-                      border: `1px solid ${discountPct > 0 ? "rgba(197,232,122,0.3)" : "rgba(244,236,216,0.1)"}`,
-                      borderRadius: "6px",
-                    }}
-                  >
-                    <div className="flex justify-between mb-2">
-                      <span style={{ color: "rgba(244,236,216,0.7)", fontSize: "0.85rem" }}>
-                        {interpolate(t.bulk.totalPieces, { qty: totalQty })}
-                      </span>
-                      <span style={{ color: "#F4ECD8" }}>{totalQty}</span>
-                    </div>
-                    <div className="flex justify-between mb-2">
-                      <span style={{ color: "rgba(244,236,216,0.7)", fontSize: "0.85rem" }}>
-                        {interpolate(t.bulk.subtotal, { qty: totalQty })}
-                      </span>
-                      <span style={{ color: "#F4ECD8" }}>{formatPrice(subtotal)}</span>
-                    </div>
-                    {discountPct > 0 && (
-                      <div className="flex justify-between mb-2">
-                        <span style={{ color: "#c5e87a", fontSize: "0.85rem" }}>
-                          {interpolate(t.bulk.bulkDiscount, { pct: discountPct })}
-                        </span>
-                        <span style={{ color: "#c5e87a" }}>− {formatPrice(savings)}</span>
-                      </div>
-                    )}
-                    <div
-                      style={{
-                        borderTop: "1px solid rgba(244,236,216,0.15)",
-                        paddingTop: "10px",
-                        marginTop: "8px",
-                        display: "flex",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <span style={{ color: "#F4ECD8", fontWeight: 700 }}>{t.bulk.total}</span>
-                      <span
-                        style={{
-                          fontFamily: serifFamily,
-                          fontSize: "1.25rem",
-                          color: discountPct > 0 ? "#c5e87a" : "#F4ECD8",
-                          fontWeight: 700,
-                        }}
-                      >
-                        {formatPrice(discounted)}
-                      </span>
-                    </div>
-                    {discountPct === 0 && totalQty < 3 && (
-                      <p style={{ color: "rgba(244,236,216,0.5)", fontSize: "0.78rem", marginTop: "8px" }}>
-                        {t.bulk.unlockDiscount}
-                      </p>
-                    )}
+              {order.totalQty > 0 ? (
+                <div className="flex flex-col gap-4 rounded-md border border-[#F4ECD8]/15 p-4">
+                  <div className="flex items-center justify-between gap-3 text-[#F4ECD8]">
+                    <span className="text-sm">{interpolate(t.cart.count, { qty: order.totalQty })}</span>
+                    <strong className="text-lg">{exchange ? formatSyp(order.total, language) : "—"}</strong>
                   </div>
-
-                  <div
-                    style={{
-                      marginTop: "12px",
-                      padding: "14px",
-                      backgroundColor: "rgba(37, 211, 102, 0.1)",
-                      border: "1px solid rgba(37, 211, 102, 0.25)",
-                      borderRadius: "6px",
-                    }}
+                  <DiscountNudge order={order} onDark />
+                  <button
+                    type="button"
+                    onClick={onOpenCart}
+                    className="flex items-center justify-center gap-2 rounded-md bg-[#F4ECD8] py-3 font-bold text-[#2D5016]"
                   >
-                    {whatsappOrderUrl ? (
-                      <>
-                        <p style={{ color: "rgba(244,236,216,0.75)", fontSize: "0.82rem", lineHeight: 1.5, marginBottom: "12px" }}>
-                          {t.bulk.buyNowHint}
-                        </p>
-                        <a
-                          href={whatsappOrderUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "8px",
-                            width: "100%",
-                            padding: "12px 16px",
-                            backgroundColor: "#25D366",
-                            color: "#FFFFFF",
-                            borderRadius: "6px",
-                            fontWeight: 700,
-                            fontSize: "0.95rem",
-                            textDecoration: "none",
-                            boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
-                          }}
-                        >
-                          <MessageCircle size={18} />
-                          {t.bulk.buyNow}
-                        </a>
-                      </>
-                    ) : (
-                      <p style={{ color: "rgba(244,236,216,0.75)", fontSize: "0.82rem", lineHeight: 1.6 }}>
-                        {t.bulk.buyNowNoWhatsApp}{" "}
-                        <strong style={{ color: "#F4ECD8" }}>wa.me/+963947941447</strong>
-                      </p>
-                    )}
-                  </div>
+                    <ShoppingCart size={16} /> {t.cart.checkout}
+                  </button>
                 </div>
               ) : (
-                <p style={{ color: "rgba(244,236,216,0.5)", fontSize: "0.85rem", marginTop: "4px" }}>
+                <p style={{ color: "rgba(244,236,216,0.7)", fontSize: "0.85rem", marginTop: "4px" }}>
                   {t.bulk.emptyCart}
                 </p>
               )}

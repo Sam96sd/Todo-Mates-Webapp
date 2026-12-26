@@ -1,15 +1,11 @@
-import { useState, useRef } from "react";
-import { Plus, Pencil, Trash2, X, Check, Package, ZoomIn, ChevronUp, ChevronDown, Upload, ImageIcon, Minus, ShoppingCart } from "lucide-react";
+import { useMemo, useState, useRef } from "react";
+import { Plus, Pencil, Trash2, X, Check, Package, ChevronUp, ChevronDown, Search, Upload, ImageIcon } from "lucide-react";
 import { useLanguage } from "../i18n/LanguageContext";
-import { getLocalizedProduct } from "../i18n/translations";
 import { uploadProductImage } from "../../lib/api";
-import { formatSyp, usdToSyp, type PublicExchange } from "../../lib/pricing";
+import { viewCatalog, type SortKey } from "../../lib/catalog";
+import type { PublicExchange } from "../../lib/pricing";
 import { compressImageForUpload, optimizeProductImageUrl, validateImageFile } from "../../lib/images";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "./ui/dialog";
+import { ProductCard } from "./ProductCard";
 
 export type Category = "mate" | "bombilla" | "gourd" | "other";
 
@@ -36,79 +32,15 @@ interface ProductsSectionProps {
   onEdit: (p: Product) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onReorder: (order: string[]) => Promise<void>;
-  onAddToCart: (productId: string, qty: number) => void;
+  cartQty: (productId: string) => number;
+  onSetQty: (productId: string, qty: number) => void;
+  onOpenProduct: (product: Product) => void;
   isAdmin: boolean;
 }
 
-const categoryEmoji: Record<Category, string> = {
-  mate: "🌿",
-  bombilla: "🥤",
-  gourd: "🫙",
-  other: "📦",
-};
-
 const EMPTY_FORM = { name: "", description: "", price: 0, category: "mate" as Category, image_url: "", sold_out: false };
 
-function SoldOutBadge({ isRTL }: { isRTL: boolean }) {
-  const cornerSide = isRTL ? "left" : "right";
-
-  return (
-    <>
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          [cornerSide]: 0,
-          width: 88,
-          height: 88,
-          overflow: "hidden",
-          zIndex: 2,
-          pointerEvents: "none",
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            top: 16,
-            [cornerSide]: -26,
-            width: 120,
-            transform: isRTL ? "rotate(-45deg)" : "rotate(45deg)",
-            backgroundColor: "#c0392b",
-            color: "#F4ECD8",
-            textAlign: "center",
-            padding: "4px 0",
-            fontWeight: 800,
-            fontSize: "0.62rem",
-            letterSpacing: "0.08em",
-            boxShadow: "0 2px 6px rgba(44, 26, 14, 0.2)",
-          }}
-        >
-          SOLD OUT
-        </div>
-      </div>
-      <div
-        style={{
-          position: "absolute",
-          bottom: 10,
-          [cornerSide]: 10,
-          backgroundColor: "rgba(192, 57, 43, 0.9)",
-          color: "#F4ECD8",
-          padding: "3px 9px",
-          borderRadius: "4px",
-          fontWeight: 700,
-          fontSize: "0.7rem",
-          fontFamily: "'Cairo', sans-serif",
-          zIndex: 2,
-          pointerEvents: "none",
-        }}
-      >
-        نفذت الكمية
-      </div>
-    </>
-  );
-}
-
-export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, onDelete, onReorder, onAddToCart, isAdmin }: ProductsSectionProps) {
+export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, onDelete, onReorder, cartQty, onSetQty, onOpenProduct, isAdmin }: ProductsSectionProps) {
   const [filter, setFilter] = useState<Category | "all">("all");
   const [showForm, setShowForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -117,18 +49,26 @@ export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, 
   const [isSaving, setIsSaving] = useState(false);
   const [isReordering, setIsReordering] = useState(false);
   const [togglingSoldOut, setTogglingSoldOut] = useState<string | null>(null);
-  const [enlargedProduct, setEnlargedProduct] = useState<Product | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [addQty, setAddQty] = useState<Record<string, number>>({});
-  const [justAdded, setJustAdded] = useState<string | null>(null);
-  const { t, language, isRTL } = useLanguage();
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<SortKey>("default");
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const { t, isRTL } = useLanguage();
   const fontFamily = isRTL ? "'Cairo', sans-serif" : "'Lato', sans-serif";
   const serifFamily = isRTL ? "'Cairo', sans-serif" : "'Playfair Display', serif";
 
   const categoryLabels = t.products.categories;
 
-  const filtered = filter === "all" ? products : products.filter((p) => p.category === filter);
+  // The admin keeps the saved order, because the up and down arrows change it.
+  const filtered = useMemo(
+    () =>
+      isAdmin
+        ? products.filter((p) => filter === "all" || p.category === filter)
+        : viewCatalog(products, { category: filter, query, sort, inStockOnly }),
+    [products, isAdmin, filter, query, sort, inStockOnly]
+  );
+  const inStockCount = products.filter((p) => !p.sold_out).length;
 
   const openAdd = () => {
     setEditingProduct(null);
@@ -232,34 +172,15 @@ export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, 
     }
   };
 
-  const getAddQty = (productId: string) => addQty[productId] ?? 1;
-
-  const setAddQtyFor = (productId: string, qty: number) => {
-    setAddQty((prev) => ({ ...prev, [productId]: Math.max(1, qty) }));
-  };
-
-  const handleAddToBulk = (productId: string) => {
-    const qty = getAddQty(productId);
-    onAddToCart(productId, qty);
-    setJustAdded(productId);
-    window.setTimeout(() => setJustAdded((current) => (current === productId ? null : current)), 1500);
-  };
-
-  const handleImageClick = async (p: Product) => {
-    if (isAdmin) {
-      if (togglingSoldOut === p.id) return;
-      setTogglingSoldOut(p.id);
-      try {
-        await onEdit({ ...p, sold_out: !p.sold_out });
-      } catch {
-        window.alert("Could not update sold-out status. Please try again.");
-      } finally {
-        setTogglingSoldOut(null);
-      }
-      return;
-    }
-    if (p.image_url) {
-      setEnlargedProduct(p);
+  const toggleSoldOut = async (p: Product) => {
+    if (togglingSoldOut === p.id) return;
+    setTogglingSoldOut(p.id);
+    try {
+      await onEdit({ ...p, sold_out: !p.sold_out });
+    } catch {
+      window.alert("Could not update sold-out status. Please try again.");
+    } finally {
+      setTogglingSoldOut(null);
     }
   };
 
@@ -269,7 +190,7 @@ export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, 
       style={{ backgroundColor: "#F4ECD8", fontFamily, padding: "80px 0" }}
     >
       <div className="max-w-6xl mx-auto px-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
           <div>
             <p style={{ color: "#B85C38", fontSize: "0.8rem", letterSpacing: "0.18em", textTransform: "uppercase", marginBottom: "4px" }}>
               {t.products.collection}
@@ -281,7 +202,7 @@ export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, 
               {t.exchange.priceNote}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {FILTER_OPTIONS.map((cat) => (
               <button
                 key={cat}
@@ -324,354 +245,149 @@ export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, 
           </div>
         </div>
 
+        {!isAdmin && (
+          <div className="mb-6 flex flex-wrap items-center gap-2 text-sm text-[#2C1A0E]">
+            <label className="flex min-w-full flex-1 items-center gap-2 rounded-md border border-[#2C1A0E]/25 bg-white px-3 sm:min-w-0">
+              <Search size={16} className="shrink-0 text-[#6B5340]" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t.products.search}
+                aria-label={t.products.search}
+                className="h-11 w-full min-w-0 bg-transparent text-base outline-none"
+              />
+            </label>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SortKey)}
+              aria-label={t.products.sort}
+              className="h-11 min-w-0 flex-1 rounded-md border border-[#2C1A0E]/25 bg-white px-2 sm:flex-none"
+            >
+              <option value="default">{t.products.sortDefault}</option>
+              <option value="price-asc">{t.products.sortLow}</option>
+              <option value="price-desc">{t.products.sortHigh}</option>
+            </select>
+            <label className="flex h-11 cursor-pointer items-center gap-2 rounded-md border border-[#2C1A0E]/25 bg-white px-3 whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={inStockOnly}
+                onChange={(e) => setInStockOnly(e.target.checked)}
+                className="h-4 w-4 accent-[#2D5016]"
+              />
+              {t.products.inStockOnly} ({inStockCount})
+            </label>
+          </div>
+        )}
+
         {isLoading ? (
-          <div role="status" aria-label={t.products.loading} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div role="status" aria-label={t.products.loading} className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
             {Array.from({ length: 6 }, (_, i) => (
-              <div key={i} className="animate-pulse" style={{ height: "460px", borderRadius: "8px", backgroundColor: "#EDE0C4" }} />
+              <div key={i} className="animate-pulse" style={{ height: "300px", borderRadius: "8px", backgroundColor: "#EDE0C4" }} />
             ))}
           </div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-16">
             <Package size={40} style={{ color: "#D4C5A0", margin: "0 auto 12px" }} />
             <p style={{ color: "#6B5340" }}>
-              {t.products.noProducts} {isAdmin ? t.products.addFirst : ""}
+              {products.length === 0 ? t.products.noProducts : t.products.noMatch} {isAdmin ? t.products.addFirst : ""}
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filtered.map((p, index) => {
-              const localized = getLocalizedProduct(p, language);
-              const cardImageSrc = optimizeProductImageUrl(p.image_url, 600);
-              return (
-                <div
-                  key={p.id}
-                  style={{
-                    backgroundColor: "#EDE0C4",
-                    border: "1px solid rgba(44,26,14,0.12)",
-                    borderRadius: "8px",
-                    overflow: "hidden",
-                    transition: "box-shadow 0.2s",
-                    boxShadow: "0 1px 4px rgba(44,26,14,0.08)",
-                  }}
-                  onMouseOver={(e) =>
-                    ((e.currentTarget as HTMLElement).style.boxShadow = "0 4px 16px rgba(44,26,14,0.15)")
-                  }
-                  onMouseOut={(e) =>
-                    ((e.currentTarget as HTMLElement).style.boxShadow = "0 1px 4px rgba(44,26,14,0.08)")
-                  }
-                >
-                  <div
-                    style={{ 
-                    height: "220px", 
-                    backgroundColor: p.image_url ? "#FFFFFF" : "#2D5016", 
-                    display: "flex", 
-                    alignItems: "center", 
-                    justifyContent: "center", 
-                    overflow: "hidden",
-                    padding: p.image_url ? "12px" : "0",
-                    borderBottom: "1px solid rgba(44, 26, 14, 0.08)",
-                    position: "relative",
-                  }}
-                  >
-                    {p.image_url ? (
-                      <button
-                        type="button"
-                        onClick={() => handleImageClick(p)}
-                        aria-label={isAdmin ? (p.sold_out ? t.products.markInStock : t.products.markSoldOut) : t.products.enlargeImage}
-                        title={isAdmin ? (p.sold_out ? t.products.markInStock : t.products.markSoldOut) : t.products.enlargeImage}
-                        style={{
-                          border: "none",
-                          background: "transparent",
-                          padding: 0,
-                          cursor: isAdmin || p.image_url ? "pointer" : "default",
-                          width: "100%",
-                          height: "100%",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          position: "relative",
-                          opacity: togglingSoldOut === p.id ? 0.6 : 1,
-                        }}
-                        onMouseOver={(e) => {
-                          if (isAdmin || p.sold_out) return;
-                          const overlay = e.currentTarget.querySelector("[data-zoom-overlay]") as HTMLElement | null;
-                          if (overlay) overlay.style.opacity = "1";
-                        }}
-                        onMouseOut={(e) => {
-                          const overlay = e.currentTarget.querySelector("[data-zoom-overlay]") as HTMLElement | null;
-                          if (overlay) overlay.style.opacity = "0";
-                        }}
-                      >
-                        <img
-                          src={cardImageSrc}
-                          alt={localized.name}
-                          loading="lazy"
-                          decoding="async"
-                          style={{
-                            maxWidth: "100%",
-                            maxHeight: "100%",
-                            objectFit: "contain",
-                            transition: "transform 0.2s",
-                            filter: p.sold_out ? "grayscale(0.15)" : "none",
-                            opacity: p.sold_out ? 0.92 : 1,
-                          }}
-                        />
-                        {!isAdmin && !p.sold_out && (
-                        <span
-                          data-zoom-overlay
-                          style={{
-                            position: "absolute",
-                            inset: 0,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            backgroundColor: "rgba(44, 26, 14, 0.25)",
-                            opacity: 0,
-                            transition: "opacity 0.2s",
-                            pointerEvents: "none",
-                          }}
-                        >
-                          <ZoomIn size={32} color="#F4ECD8" strokeWidth={2} />
-                        </span>
-                        )}
-                        {p.sold_out && <SoldOutBadge isRTL={isRTL} />}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleImageClick(p)}
-                        aria-label={isAdmin ? (p.sold_out ? t.products.markInStock : t.products.markSoldOut) : localized.name}
-                        title={isAdmin ? (p.sold_out ? t.products.markInStock : t.products.markSoldOut) : undefined}
-                        style={{
-                          border: "none",
-                          background: "transparent",
-                          padding: 0,
-                          cursor: isAdmin ? "pointer" : "default",
-                          width: "100%",
-                          height: "100%",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          position: "relative",
-                          opacity: togglingSoldOut === p.id ? 0.6 : 1,
-                        }}
-                      >
-                        <span style={{ fontSize: "4.5rem", filter: p.sold_out ? "grayscale(0.15)" : "none", opacity: p.sold_out ? 0.92 : 1 }}>
-                          {categoryEmoji[p.category]}
-                        </span>
-                        {p.sold_out && <SoldOutBadge isRTL={isRTL} />}
-                      </button>
-                    )}
+          <div className={`grid gap-3 sm:gap-6 lg:grid-cols-3 ${isAdmin ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2"}`}>
+            {filtered.map((p, index) => (
+              <ProductCard
+                key={p.id}
+                product={p}
+                exchange={exchange}
+                cartQty={cartQty(p.id)}
+                onSetQty={onSetQty}
+                onOpen={onOpenProduct}
+                isAdmin={isAdmin}
+                onToggleSoldOut={() => toggleSoldOut(p)}
+                isToggling={togglingSoldOut === p.id}
+              >
+                {isAdmin && (
+                  <div className="flex flex-wrap gap-2 mt-4 pt-3" style={{ borderTop: "1px solid rgba(44,26,14,0.1)" }}>
+                    <button
+                      onClick={() => moveProduct(p.id, "up")}
+                      disabled={index === 0 || isReordering}
+                      aria-label={t.products.moveUp}
+                      title={t.products.moveUp}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: "5px 8px",
+                        border: "1px solid rgba(44,26,14,0.25)",
+                        borderRadius: "4px",
+                        backgroundColor: "transparent",
+                        color: index === 0 ? "#D4C5A0" : "#6B5340",
+                        cursor: index === 0 || isReordering ? "not-allowed" : "pointer",
+                        opacity: index === 0 || isReordering ? 0.5 : 1,
+                      }}
+                    >
+                      <ChevronUp size={15} />
+                    </button>
+                    <button
+                      onClick={() => moveProduct(p.id, "down")}
+                      disabled={index === filtered.length - 1 || isReordering}
+                      aria-label={t.products.moveDown}
+                      title={t.products.moveDown}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: "5px 8px",
+                        border: "1px solid rgba(44,26,14,0.25)",
+                        borderRadius: "4px",
+                        backgroundColor: "transparent",
+                        color: index === filtered.length - 1 ? "#D4C5A0" : "#6B5340",
+                        cursor: index === filtered.length - 1 || isReordering ? "not-allowed" : "pointer",
+                        opacity: index === filtered.length - 1 || isReordering ? 0.5 : 1,
+                      }}
+                    >
+                      <ChevronDown size={15} />
+                    </button>
+                    <button
+                      onClick={() => openEdit(p)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "5px 12px",
+                        border: "1px solid rgba(44,26,14,0.25)",
+                        borderRadius: "4px",
+                        backgroundColor: "transparent",
+                        color: "#6B5340",
+                        fontSize: "0.8rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Pencil size={13} /> {t.products.edit}
+                    </button>
+                    <button
+                      onClick={() => handleDelete(p.id)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "5px 12px",
+                        border: `1px solid ${deleteConfirm === p.id ? "#c0392b" : "rgba(192,57,43,0.3)"}`,
+                        borderRadius: "4px",
+                        backgroundColor: deleteConfirm === p.id ? "#c0392b" : "transparent",
+                        color: deleteConfirm === p.id ? "#F4ECD8" : "#c0392b",
+                        fontSize: "0.8rem",
+                        cursor: "pointer",
+                        transition: "all 0.2s",
+                      }}
+                    >
+                      {deleteConfirm === p.id ? <><Check size={13} /> {t.products.confirm}</> : <><Trash2 size={13} /> {t.products.delete}</>}
+                    </button>
                   </div>
-                  <div style={{ padding: "18px" }}>
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      <div>
-                        <span
-                          style={{
-                            fontSize: "0.7rem",
-                            color: "#B85C38",
-                            textTransform: "uppercase",
-                            letterSpacing: "0.1em",
-                          }}
-                        >
-                          {categoryLabels[p.category]}
-                        </span>
-                        <h3
-                          style={{
-                            fontFamily: serifFamily,
-                            fontSize: "1.1rem",
-                            color: "#2C1A0E",
-                            fontWeight: 600,
-                            marginTop: "2px",
-                          }}
-                        >
-                          {localized.name}
-                        </h3>
-                      </div>
-                      <p
-                        style={{
-                          fontFamily: serifFamily,
-                          fontSize: "1.15rem",
-                          color: "#2D5016",
-                          fontWeight: 700,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {exchange ? formatSyp(usdToSyp(p.price, exchange), language) : "—"}
-                        {isAdmin && (
-                          <bdi style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, color: "#6B5340" }}>${p.price}</bdi>
-                        )}
-                      </p>
-                    </div>
-                    <p style={{ color: "#6B5340", fontSize: "0.88rem", lineHeight: 1.6 }}>{localized.description}</p>
-
-                    {!p.sold_out && (
-                      <div
-                        className="flex items-center gap-2 mt-3 pt-3"
-                        style={{ borderTop: "1px solid rgba(44,26,14,0.1)" }}
-                      >
-                        <span style={{ color: "#6B5340", fontSize: "0.78rem", flexShrink: 0 }}>
-                          {t.products.qty}:
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setAddQtyFor(p.id, getAddQty(p.id) - 1)}
-                          aria-label={t.products.decreaseQty}
-                          style={{
-                            width: "28px",
-                            height: "28px",
-                            borderRadius: "50%",
-                            border: "1px solid rgba(44,26,14,0.25)",
-                            backgroundColor: "transparent",
-                            color: "#6B5340",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Minus size={13} />
-                        </button>
-                        <span
-                          style={{
-                            minWidth: "24px",
-                            textAlign: "center",
-                            color: "#2C1A0E",
-                            fontWeight: 700,
-                            fontSize: "0.95rem",
-                          }}
-                        >
-                          {getAddQty(p.id)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setAddQtyFor(p.id, getAddQty(p.id) + 1)}
-                          aria-label={t.products.increaseQty}
-                          style={{
-                            width: "28px",
-                            height: "28px",
-                            borderRadius: "50%",
-                            border: "1px solid rgba(44,26,14,0.25)",
-                            backgroundColor: "transparent",
-                            color: "#6B5340",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Plus size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAddToBulk(p.id)}
-                          style={{
-                            marginLeft: "auto",
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "5px",
-                            padding: "6px 12px",
-                            border: "none",
-                            borderRadius: "4px",
-                            backgroundColor: justAdded === p.id ? "#2D5016" : "#B85C38",
-                            color: "#F4ECD8",
-                            fontSize: "0.8rem",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                            flexShrink: 0,
-                          }}
-                        >
-                          <ShoppingCart size={14} />
-                          {justAdded === p.id ? t.products.addedToOrder : t.bulk.addToOrder}
-                        </button>
-                      </div>
-                    )}
-
-                    {isAdmin && (
-                      <div className="flex flex-wrap gap-2 mt-4 pt-3" style={{ borderTop: "1px solid rgba(44,26,14,0.1)" }}>
-                        <button
-                          onClick={() => moveProduct(p.id, "up")}
-                          disabled={index === 0 || isReordering}
-                          aria-label={t.products.moveUp}
-                          title={t.products.moveUp}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            padding: "5px 8px",
-                            border: "1px solid rgba(44,26,14,0.25)",
-                            borderRadius: "4px",
-                            backgroundColor: "transparent",
-                            color: index === 0 ? "#D4C5A0" : "#6B5340",
-                            cursor: index === 0 || isReordering ? "not-allowed" : "pointer",
-                            opacity: index === 0 || isReordering ? 0.5 : 1,
-                          }}
-                        >
-                          <ChevronUp size={15} />
-                        </button>
-                        <button
-                          onClick={() => moveProduct(p.id, "down")}
-                          disabled={index === filtered.length - 1 || isReordering}
-                          aria-label={t.products.moveDown}
-                          title={t.products.moveDown}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            padding: "5px 8px",
-                            border: "1px solid rgba(44,26,14,0.25)",
-                            borderRadius: "4px",
-                            backgroundColor: "transparent",
-                            color: index === filtered.length - 1 ? "#D4C5A0" : "#6B5340",
-                            cursor: index === filtered.length - 1 || isReordering ? "not-allowed" : "pointer",
-                            opacity: index === filtered.length - 1 || isReordering ? 0.5 : 1,
-                          }}
-                        >
-                          <ChevronDown size={15} />
-                        </button>
-                        <button
-                          onClick={() => openEdit(p)}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "4px",
-                            padding: "5px 12px",
-                            border: "1px solid rgba(44,26,14,0.25)",
-                            borderRadius: "4px",
-                            backgroundColor: "transparent",
-                            color: "#6B5340",
-                            fontSize: "0.8rem",
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Pencil size={13} /> {t.products.edit}
-                        </button>
-                        <button
-                          onClick={() => handleDelete(p.id)}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "4px",
-                            padding: "5px 12px",
-                            border: `1px solid ${deleteConfirm === p.id ? "#c0392b" : "rgba(192,57,43,0.3)"}`,
-                            borderRadius: "4px",
-                            backgroundColor: deleteConfirm === p.id ? "#c0392b" : "transparent",
-                            color: deleteConfirm === p.id ? "#F4ECD8" : "#c0392b",
-                            fontSize: "0.8rem",
-                            cursor: "pointer",
-                            transition: "all 0.2s",
-                          }}
-                        >
-                          {deleteConfirm === p.id ? <><Check size={13} /> {t.products.confirm}</> : <><Trash2 size={13} /> {t.products.delete}</>}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                )}
+              </ProductCard>
+            ))}
           </div>
         )}
       </div>
@@ -1018,56 +734,6 @@ export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, 
           </div>
         </div>
       )}
-
-      <Dialog
-        open={!!enlargedProduct}
-        onOpenChange={(open) => !open && setEnlargedProduct(null)}
-      >
-        <DialogContent
-          className="max-w-3xl border-none p-4 sm:p-6"
-          style={{ backgroundColor: "#F4ECD8" }}
-        >
-          {enlargedProduct && (() => {
-            const localized = getLocalizedProduct(enlargedProduct, language);
-            return (
-              <>
-                <DialogTitle
-                  style={{
-                    fontFamily: serifFamily,
-                    color: "#2C1A0E",
-                    fontSize: "1.25rem",
-                    marginBottom: "12px",
-                  }}
-                >
-                  {localized.name}
-                </DialogTitle>
-                <div
-                  style={{
-                    backgroundColor: "#FFFFFF",
-                    borderRadius: "8px",
-                    padding: "16px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    minHeight: "200px",
-                  }}
-                >
-                  <img
-                    src={optimizeProductImageUrl(enlargedProduct.image_url, 1200)}
-                    alt={localized.name}
-                    decoding="async"
-                    style={{
-                      maxWidth: "100%",
-                      maxHeight: "75vh",
-                      objectFit: "contain",
-                    }}
-                  />
-                </div>
-              </>
-            );
-          })()}
-        </DialogContent>
-      </Dialog>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useCallback } from "react";
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from "react";
 import { Navbar } from "./components/Navbar";
 import { Hero } from "./components/Hero";
 import { ProductsSection, type Product } from "./components/ProductsSection";
@@ -6,9 +6,15 @@ import { BulkCalculator } from "./components/BulkCalculator";
 import { AboutSection } from "./components/AboutSection";
 import { FAQChatbot } from "./components/FAQChatbot";
 import { Footer } from "./components/Footer";
+import { CartBar } from "./components/CartBar";
+import { CartDialog } from "./components/CartDialog";
+import { ProductDialog } from "./components/ProductDialog";
+import { useProductRoute } from "./useProductRoute";
+import { getLocalizedProduct } from "./i18n/translations";
+import { summarizeOrder } from "../lib/order";
 import type { PublicExchange } from "../lib/pricing";
 import { useLanguage } from "./i18n/LanguageContext";
-import { addCartItem, removeCartItem, updateCartItemQty, type CartItem } from "../lib/cart";
+import { addCartItem, loadCart, saveCart, setCartItemQty, type CartItem } from "../lib/cart";
 import {
   fetchProducts,
   fetchSettings,
@@ -35,9 +41,12 @@ const ExchangeRatePanel = lazy(() =>
   import("./components/ExchangeRatePanel").then((m) => ({ default: m.ExchangeRatePanel }))
 );
 
+/** Same as the <title> in index.html. A shared product link arrives with the product's title instead. */
+const SHOP_TITLE = "تودو متة | متة أرجنتينية أصلية وجوزات ومصاصات في سوريا";
+
 export default function App() {
   // MARKER-MAKE-KIT-INVOKED
-  const { t, isRTL } = useLanguage();
+  const { t, language, isRTL } = useLanguage();
   const fontFamily = isRTL ? "'Cairo', sans-serif" : "'Lato', sans-serif";
 
   const [products, setProducts] = useState<Product[]>([]);
@@ -59,7 +68,22 @@ export default function App() {
   const [authPasswordInput, setAuthPasswordInput] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartItems, setCartItems] = useState<CartItem[]>(loadCart);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const { product: openProduct, open: handleOpenProduct, close: handleCloseProduct } = useProductRoute(products, !isLoading && !loadError);
+
+  const order = useMemo(
+    () => summarizeOrder(cartItems, products, exchange, tiers),
+    [cartItems, products, exchange, tiers]
+  );
+
+  useEffect(() => saveCart(cartItems), [cartItems]);
+
+  useEffect(() => {
+    document.title = openProduct
+      ? `${getLocalizedProduct(openProduct, language).name} | ${t.brand}`
+      : SHOP_TITLE;
+  }, [openProduct, language, t]);
 
   // Auto-restore admin session if token exists
   useEffect(() => {
@@ -171,13 +195,11 @@ export default function App() {
     setCartItems((prev) => addCartItem(prev, productId, qty));
   };
 
-  const handleUpdateCartQty = (productId: string, qty: number) => {
-    setCartItems((prev) => updateCartItemQty(prev, productId, qty));
+  const handleSetCartQty = (productId: string, qty: number) => {
+    setCartItems((prev) => setCartItemQty(prev, productId, qty));
   };
 
-  const handleRemoveFromCart = (productId: string) => {
-    setCartItems((prev) => removeCartItem(prev, productId));
-  };
+  const cartQty = (productId: string) => cartItems.find((item) => item.productId === productId)?.qty ?? 0;
 
   const handleUpdateTiers = async (nextTiers: DiscountTier[]) => {
     applySettings(await updateDiscountTiers(nextTiers));
@@ -254,7 +276,9 @@ export default function App() {
         onEdit={handleEditProduct}
         onDelete={handleDeleteProduct}
         onReorder={handleReorderProducts}
-        onAddToCart={handleAddToCart}
+        cartQty={cartQty}
+        onSetQty={handleSetCartQty}
+        onOpenProduct={handleOpenProduct}
         isAdmin={isAdmin}
       />
 
@@ -262,12 +286,10 @@ export default function App() {
         products={products}
         exchange={exchange}
         tiers={tiers}
-        cartItems={cartItems}
+        order={order}
         onAddToCart={handleAddToCart}
-        onUpdateCartQty={handleUpdateCartQty}
-        onRemoveFromCart={handleRemoveFromCart}
+        onOpenCart={() => setIsCartOpen(true)}
         onUpdateTiers={handleUpdateTiers}
-        whatsapp={contactInfo.whatsapp || "wa.me/+963947941447"}
         isAdmin={isAdmin}
       />
 
@@ -280,6 +302,34 @@ export default function App() {
       />
 
       <Footer contactInfo={contactInfo} />
+
+      {/* Leaves room for the cart bar, so it never hides the end of the page. */}
+      {order.totalQty > 0 && <div className="h-32 bg-[#2C1A0E]" />}
+      <CartBar order={order} exchange={exchange} onOpen={() => setIsCartOpen(true)} />
+
+      <ProductDialog
+        product={openProduct}
+        exchange={exchange}
+        cartQty={openProduct ? cartQty(openProduct.id) : 0}
+        onSetQty={handleSetCartQty}
+        onCheckout={() => {
+          handleCloseProduct();
+          setIsCartOpen(true);
+        }}
+        onClose={handleCloseProduct}
+      />
+
+      <CartDialog
+        open={isCartOpen}
+        onClose={() => setIsCartOpen(false)}
+        order={order}
+        whatsapp={contactInfo.whatsapp || "wa.me/+963947941447"}
+        onUpdateQty={handleSetCartQty}
+        onClear={() => {
+          setCartItems([]);
+          setIsCartOpen(false);
+        }}
+      />
 
       {/* Modern, Accessible, Iframe-friendly Admin Password Modal */}
       {isAuthModalOpen && (
