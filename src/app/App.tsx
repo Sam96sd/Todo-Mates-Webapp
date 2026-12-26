@@ -279,7 +279,7 @@ export default function App() {
         isAdmin={isAdmin}
       />
 
-      <Footer contactInfo={contactInfo} />
+      <Footer contactInfo={contactInfo} showRateCredit={exchange?.sources.includes("SYPNow") ?? false} />
 
       {/* Modern, Accessible, Iframe-friendly Admin Password Modal */}
       {isAuthModalOpen && (

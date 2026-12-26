@@ -279,14 +279,6 @@ export function ProductsSection({ products, exchange, isLoading, onAdd, onEdit, 
             </h2>
             <p style={{ color: "#6B5340", fontSize: "0.85rem", marginTop: "4px" }}>
               {t.exchange.priceNote}
-              {exchange?.sources.includes("SYPNow") && (
-                <>
-                  {" · "}
-                  <a href="https://sypnow.com" target="_blank" rel="noopener" style={{ color: "inherit", textDecoration: "underline" }}>
-                    <bdi>Data: SYPNow</bdi>
-                  </a>
-                </>
-              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">

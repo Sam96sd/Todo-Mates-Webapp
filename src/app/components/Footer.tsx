@@ -7,9 +7,11 @@ interface FooterProps {
     instagram: string;
     facebook: string;
   };
+  /** SYPNow's licence requires a visible link while its rate is in use. */
+  showRateCredit: boolean;
 }
 
-export function Footer({ contactInfo }: FooterProps) {
+export function Footer({ contactInfo, showRateCredit }: FooterProps) {
   const year = new Date().getFullYear();
   const { t, isRTL } = useLanguage();
   const fontFamily = isRTL ? "'Cairo', sans-serif" : "'Lato', sans-serif";
@@ -116,6 +118,17 @@ export function Footer({ contactInfo }: FooterProps) {
         >
           <span>{interpolate(t.footer.rights, { year })}</span>
           <span>{t.footer.original}</span>
+          {showRateCredit && (
+            <a
+              href="https://sypnow.com"
+              target="_blank"
+              rel="noopener"
+              dir="ltr"
+              style={{ color: "inherit", fontSize: "0.7rem", textDecoration: "none" }}
+            >
+              Data: SYPNow
+            </a>
+          )}
         </div>
       </div>
     </footer>
